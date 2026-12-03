@@ -65,6 +65,7 @@ body.idle{cursor:none}
 .ib.big{width:46px;height:46px;background:var(--ink);color:#0a0b10}
 .ib.big:hover{background:#fff}
 .ib.big svg{width:22px;height:22px}
+.ib:disabled{opacity:.3;cursor:default;background:none}
 .ib.on{color:var(--accent);background:rgba(124,245,217,.12)}
 .seek{flex:1;display:flex;align-items:center;gap:10px;min-width:120px}
 .t{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;width:38px;text-align:center}
@@ -94,6 +95,20 @@ body.idle #help{opacity:0}
 #keys.open{display:block}
 #keys kbd{display:inline-block;min-width:26px;text-align:center;padding:0 6px;border-radius:6px;background:rgba(255,255,255,.12);font:600 12px/22px inherit;margin-right:8px}
 
+/* "Visualize what's playing" guide */
+#scrim{position:fixed;inset:0;background:rgba(0,0,0,.45);opacity:0;pointer-events:none;transition:opacity .25s;z-index:9}
+#scrim.show{opacity:1;pointer-events:auto}
+#sheet{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(460px,calc(100% - 32px));border-radius:26px;padding:26px 26px 22px;z-index:10;
+  background:rgba(22,24,32,.72)}
+#sheet[hidden]{display:none}
+#sheet h2{margin:0 0 12px;font-size:21px;letter-spacing:-.01em}
+#sheet ol{margin:0 0 14px;padding-left:22px;line-height:1.55}
+#sheet li{margin-bottom:8px}
+#sheet .fine{color:var(--muted);font-size:13px;margin:0 0 18px}
+#sheet .btns{justify-content:flex-end}
+.warn{margin:0 0 14px;padding:10px 12px;border-radius:12px;background:rgba(255,120,100,.14);border:1px solid rgba(255,140,120,.35);font-size:14px}
+.warn[hidden]{display:none}
+
 @media (max-width:620px){
   .vol{display:none}
   .r2{flex-wrap:wrap;justify-content:space-between;gap:6px}
@@ -108,12 +123,13 @@ body.idle #help{opacity:0}
 
 <section id="intro" class="glass">
   <h1>Mewsic</h1>
-  <p>Drop songs anywhere, or pick some to start.</p>
+  <p>Show the music already playing on your computer, or drop in songs.</p>
   <div class="btns">
-    <button class="pill pri" id="pick">Choose music</button>
+    <button class="pill pri" id="deviceStart">Visualize what's playing</button>
+    <button class="pill" id="pick">Choose music</button>
     <button class="pill" id="micStart">Use microphone</button>
   </div>
-  <p class="fine">Your music stays on your computer. Nothing is uploaded.</p>
+  <p class="fine">Nothing is uploaded or recorded. Everything stays on your computer.</p>
 </section>
 
 <footer id="bar" class="glass" hidden>
@@ -136,6 +152,7 @@ body.idle #help{opacity:0}
       <input type="range" id="vol" min="0" max="100" value="80" aria-label="Volume">
     </div>
     <button class="ib" id="add" aria-label="Add songs"><svg viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg></button>
+    <button class="ib" id="device" aria-label="Visualize what's playing on this device" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 5h18v11H3zm2 2v7h14V7zM8 18h8v2H8z"/><path d="M11 8.5v4.3a1.6 1.6 0 1 0 1.2 1.5V10h2V8.5z"/></svg></button>
     <button class="ib" id="mic" aria-label="Listen with microphone" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zm-7 9h2a5 5 0 0 0 10 0h2a7 7 0 0 1-6 6.9V21h-2v-2.1A7 7 0 0 1 5 12z"/></svg></button>
     <button class="ib" id="fs" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4zm10 0h6v6h-2V6h-4zM4 14h2v4h4v2H4zm14 0h2v6h-6v-2h4z"/></svg></button>
   </div>
@@ -148,10 +165,26 @@ body.idle #help{opacity:0}
   <div><kbd>N</kbd>Next song</div>
   <div><kbd>1 2 3</kbd>Change style</div>
   <div><kbd>T</kbd>Next color theme</div>
+  <div><kbd>D</kbd>Visualize what's playing</div>
   <div><kbd>M</kbd>Microphone on or off</div>
   <div><kbd>F</kbd>Full screen</div>
 </div>
 
+<div id="scrim"></div>
+<div id="sheet" class="glass" role="dialog" aria-modal="true" aria-labelledby="sheetH" hidden>
+  <h2 id="sheetH">Visualize what's playing</h2>
+  <p class="warn" id="sheetWarn" hidden></p>
+  <ol>
+    <li>Start your music. The easiest way is in a <b>Chrome or Edge tab</b>, like the Spotify, YouTube or Apple Music website.</li>
+    <li>In the window that opens next, pick that tab. To use a music app instead, pick <b>Entire screen</b>.</li>
+    <li>Turn on <b>Share audio</b>, then click <b>Share</b>.</li>
+  </ol>
+  <p class="fine">Mewsic only listens to the sound. It ignores the picture, and nothing is recorded or uploaded.</p>
+  <div class="btns">
+    <button class="pill" id="sheetCancel">Cancel</button>
+    <button class="pill pri" id="sheetGo">Continue</button>
+  </div>
+</div>
 <div id="drop">Drop to play</div>
 <div id="toast" class="glass" role="status" aria-live="polite"></div>
 <input type="file" id="file" accept="audio/*,.mp3,.m4a,.wav,.flac,.ogg,.aac" multiple hidden>
@@ -218,7 +251,7 @@ addEventListener('resize', resize);
          └─> analyser (measures the sound, silent)
    mic  ───> analyser (never sent to speakers, so no feedback) */
 let AC, analyser, volGain, freq, wave, binHz, bandRange = [];
-let micStream = null, micNode = null;
+let liveStream = null, liveNode = null, liveKind = null;   // live = microphone or device sound
 
 function ensureAudio(){
   if (AC) return;
@@ -248,7 +281,7 @@ function ensureAudio(){
 const bands = new Float32Array(BANDS);   // 0..1 loudness per band, smoothed
 let bass = 0, mid = 0, treble = 0, energy = 0, pulse = 0, bassAvg = 0, lastBeat = 0;
 
-function listening(){ return micNode || (!audio.paused && audio.src) }
+function listening(){ return liveNode || (!audio.paused && audio.src) }
 
 function analyse(t){
   const live = AC && listening();
@@ -426,13 +459,13 @@ function addFiles(list){
   if (!files.length){ toast("That doesn't look like a music file."); return }
   const first = queue.length;
   files.forEach(f => queue.push({name: nameOf(f), url: URL.createObjectURL(f)}));
-  if (micNode || idx < 0 || audio.paused) playAt(first);
+  if (liveNode || idx < 0 || audio.paused) playAt(first);
   else { toast(`Added ${files.length} song${files.length > 1 ? 's' : ''} to the queue`); updateNow() }
 }
 
 async function playAt(i){
   if (i < 0 || i >= queue.length) return;
-  ensureAudio(); stopMic();
+  ensureAudio(); stopLive();
   idx = i;
   audio.src = queue[i].url;
   try { await AC.resume(); await audio.play() }
@@ -440,7 +473,7 @@ async function playAt(i){
   showPlayer(); updateNow();
 }
 function togglePlay(){
-  if (micNode){ stopMic(); return }
+  if (liveNode){ stopLive(); return }
   if (idx < 0){ $('file').click(); return }
   ensureAudio(); AC.resume();
   audio.paused ? audio.play() : audio.pause();
@@ -453,27 +486,84 @@ audio.addEventListener('play', updatePlayIcon);
 audio.addEventListener('pause', updatePlayIcon);
 audio.addEventListener('error', () => { if (audio.src) toast("Couldn't play that file. Try an MP3 or M4A.") });
 
-/* ---------- Microphone ---------- */
+/* ---------- Live sound: microphone or this device ---------- */
+function useLive(stream, kind){
+  stopLive();
+  audio.pause();
+  liveStream = stream; liveKind = kind;
+  liveNode = AC.createMediaStreamSource(stream);
+  liveNode.connect(analyser);   // measured only, never sent to the speakers
+  stream.getAudioTracks()[0].addEventListener('ended', () => { if (liveStream === stream){ stopLive(); toast('Stopped listening') } });
+  AC.resume();
+  showPlayer(); updateNow();
+}
+function stopLive(){
+  if (!liveNode) return;
+  liveNode.disconnect(); liveStream.getTracks().forEach(t => t.stop());
+  liveNode = liveStream = liveKind = null;
+  updateNow();
+}
+
+/* Device sound goes through the browser's screen-share window, the only way a web page may hear other apps */
+const isChromium = !!navigator.userAgentData?.brands?.some(b => /Chromium/.test(b.brand));
+function openSheet(warning){
+  $('sheetWarn').textContent = warning || '';
+  $('sheetWarn').hidden = !warning;
+  $('sheet').hidden = false; $('scrim').classList.add('show');
+  ($('sheetGo').hidden ? $('sheetCancel') : $('sheetGo')).focus();
+}
+function closeSheet(){ $('sheet').hidden = true; $('scrim').classList.remove('show') }
+function startDevice(){
+  if (liveKind === 'device'){ stopLive(); return }
+  if (!navigator.mediaDevices?.getDisplayMedia || !isChromium){
+    $('sheetGo').hidden = true;
+    openSheet("This browser can't share sound with web pages. Open Mewsic in Chrome or Edge to use this.");
+    return;
+  }
+  $('sheetGo').hidden = false;
+  if (pref('deviceTip', '') !== 'seen') openSheet();
+  else captureDevice();
+}
+async function captureDevice(){
+  closeSheet();
+  ensureAudio();
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getDisplayMedia({
+      video: true,   // browsers require video to share; Mewsic never shows or keeps it
+      audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: false},
+      systemAudio: 'include', windowAudio: 'system', selfBrowserSurface: 'exclude', surfaceSwitching: 'include',
+    });
+  } catch (e) {
+    if (e.name !== 'NotAllowedError' && e.name !== 'AbortError') openSheet("Sharing didn't start. Try again.");
+    return;
+  }
+  const v = stream.getVideoTracks()[0];
+  v?.applyConstraints({frameRate: 1, width: 64, height: 64}).catch(() => {});   // keep the picture tiny to save power
+  if (!stream.getAudioTracks().length){
+    const what = v?.getSettings().displaySurface;
+    stream.getTracks().forEach(t => t.stop());
+    openSheet(what === 'monitor'
+      ? "No sound came through. Turn on Share audio before clicking Share. On a Mac, if there's no audio option for the entire screen, pick a Chrome tab playing music instead."
+      : what === 'window'
+      ? "Windows can't share their sound. Pick a Chrome tab or Entire screen instead, and turn on Share audio."
+      : "No sound came through. Turn on Share audio before clicking Share.");
+    return;
+  }
+  keep('deviceTip', 'seen');
+  useLive(stream, 'device');
+}
+
 async function startMic(){
   if (!navigator.mediaDevices?.getUserMedia){ toast("This browser can't use the microphone here. Try Chrome."); return }
   ensureAudio();
   try {
-    micStream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false}});
+    var stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false}});
   } catch {
     toast("Couldn't use the microphone. Check your browser's permission for this page.");
     return;
   }
-  audio.pause();
-  await AC.resume();
-  micNode = AC.createMediaStreamSource(micStream);
-  micNode.connect(analyser);
-  showPlayer(); updateNow();
-}
-function stopMic(){
-  if (!micNode) return;
-  micNode.disconnect(); micStream.getTracks().forEach(t => t.stop());
-  micNode = micStream = null;
-  updateNow();
+  useLive(stream, 'mic');
 }
 
 /* ---------- Screen updates ---------- */
@@ -482,18 +572,21 @@ function setFill(el){ el.style.setProperty('--p', (el.value - el.min) / (el.max 
 
 function showPlayer(){ $('intro').classList.add('gone'); $('bar').hidden = false; poke() }
 function updatePlayIcon(){
-  const playing = micNode || !audio.paused;
+  const playing = liveNode || !audio.paused;
   $('playIcon').innerHTML = playing ? '<path d="M6 4h4v16H6zm8 0h4v16h-4z"/>' : '<path d="M7 4.5v15L19.5 12z"/>';
   $('play').setAttribute('aria-label', playing ? 'Pause' : 'Play');
 }
 function updateNow(){
-  const m = !!micNode;
-  $('title').textContent = m ? 'Microphone' : idx >= 0 ? queue[idx].name : 'Nothing playing';
-  $('sub').textContent = m ? 'Listening to the room' : idx >= 0 ? `Song ${idx + 1} of ${queue.length}` : ' ';
-  $('mic').classList.toggle('on', m);
-  $('mic').setAttribute('aria-pressed', m);
-  ['seekBar', 'prev', 'next'].forEach(id => $(id).disabled = m);
-  document.title = m ? 'Mewsic · Microphone' : idx >= 0 ? `${queue[idx].name} · Mewsic` : 'Mewsic';
+  const m = !!liveNode, label = liveKind === 'device' ? "What's playing" : 'Microphone';
+  $('title').textContent = m ? label : idx >= 0 ? queue[idx].name : 'Nothing playing';
+  $('sub').textContent = liveKind === 'device' ? 'Sound shared from this device' : m ? 'Listening to the room' : idx >= 0 ? `Song ${idx + 1} of ${queue.length}` : ' ';
+  for (const [id, kind] of [['mic', 'mic'], ['device', 'device']]){
+    $(id).classList.toggle('on', liveKind === kind);
+    $(id).setAttribute('aria-pressed', liveKind === kind);
+  }
+  ['seekBar', 'prev', 'next', 'vol'].forEach(id => $(id).disabled = m);
+  document.querySelector('.seek').style.opacity = document.querySelector('.vol').style.opacity = m ? .35 : '';
+  document.title = m ? `Mewsic · ${label}` : idx >= 0 ? `${queue[idx].name} · Mewsic` : 'Mewsic';
   updatePlayIcon();
 }
 
@@ -548,7 +641,10 @@ $('bar').addEventListener('mouseleave', () => overBar = false);
 $('pick').onclick = $('add').onclick = () => $('file').click();
 $('file').onchange = e => { addFiles(e.target.files); e.target.value = '' };
 $('micStart').onclick = startMic;
-$('mic').onclick = () => micNode ? stopMic() : startMic();
+$('mic').onclick = () => liveKind === 'mic' ? stopLive() : startMic();
+$('deviceStart').onclick = $('device').onclick = startDevice;
+$('sheetGo').onclick = captureDevice;
+$('sheetCancel').onclick = $('scrim').onclick = closeSheet;
 $('play').onclick = togglePlay;
 $('next').onclick = next;
 $('prev').onclick = prev;
@@ -569,14 +665,15 @@ addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if (k === ' ' && !onControl){ e.preventDefault(); togglePlay() }
   else if (e.target.type === 'range') return;
-  else if (k === 'arrowright' && idx >= 0 && !micNode) audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 5);
-  else if (k === 'arrowleft' && idx >= 0 && !micNode) audio.currentTime = Math.max(0, audio.currentTime - 5);
+  else if (k === 'arrowright' && idx >= 0 && !liveNode) audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 5);
+  else if (k === 'arrowleft' && idx >= 0 && !liveNode) audio.currentTime = Math.max(0, audio.currentTime - 5);
   else if (k === 'n') next();
   else if (k === 'f') toggleFull();
-  else if (k === 'm') micNode ? stopMic() : startMic();
+  else if (k === 'm') liveKind === 'mic' ? stopLive() : startMic();
+  else if (k === 'd') startDevice();
   else if (k === 't'){ const ks = Object.keys(THEMES); setTheme(ks[(ks.indexOf(theme) + 1) % ks.length]); toast(theme[0].toUpperCase() + theme.slice(1)) }
   else if (k >= '1' && k <= String(MODES.length)) setMode(+k - 1);
-  else if (k === 'escape') $('keys').classList.remove('open');
+  else if (k === 'escape'){ $('keys').classList.remove('open'); closeSheet() }
 });
 
 /* ---------- Drag and drop ---------- */
