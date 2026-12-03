@@ -478,7 +478,7 @@ function drawNebula(t){
    the bass gets only a thin slice in the center, so a deep note makes one
    tall spike there, and the highs spread out into folds toward the tips.
    Each line is dim; where a fold turns edge-on, many lines stack up and glow. */
-const RIB_LINES = 140;   // lines, front to back
+const RIB_LINES = 120;   // lines, front to back
 const RIB_PTS = 128;     // points across each line
 const RIB_RANGE = 1;     // how much of the pitch range to show (all of it, like vizz: the quiet top end tapers the wings)
 let ribPrev = null, ribCurve = null, ribHue = 0;
@@ -504,15 +504,15 @@ function ribbonShape(){
       // Decibels mapped like vizz (-120 dB → 0, -30 dB → 1) but not cut off at the top,
       // so loud bass makes a sharp peak instead of a flat-topped block
       const m = Math.max(0, (db + 120) / 90);
-      v = m ** 2.2 * (1 + u * .8) - base;
+      v = m ** 2.2 * (.55 + Math.min(1, u * 5) * .45) * (1 + u * 1.3) - base;   // highs lifted a little so the sides don't sag   // bass tamed so the middle doesn't tower
     }
-    v *= 1 - u ** 4;                                   // flatten out toward the tips
+    v *= 1 - u ** 2.5;                                 // slope gently down to the side edges
     // Heavy smoothing over time (like vizz's 0.91), so folds swell and settle instead of flickering
     ribPrev[i] += (v - ribPrev[i]) * (v > ribPrev[i] ? .3 : .16);
   }
   // Smooth side to side into folds; the bass in the middle rounds into one pointed spike
   for (let i = 0; i <= n; i++){
-    const r = 2;
+    const r = 1;
     let sum = 0, wsum = 0;
     for (let d = -r; d <= r; d++){
       const q = i + d; if (q < 0 || q > n) continue;
@@ -532,9 +532,10 @@ function glowSizes(){
   });
 }
 
-/* 3D: the sheet is centered on the origin, heights go up. Lines further back are
-   wider, so the folds fan out like pleats. The sheet slowly turns side to side
-   (yaw) and the camera looks down on it at a low angle (tilt).
+/* 3D: a big square sheet centered on the origin, heights go up. Lines further back
+   are a little wider, so the folds fan out like pleats. The camera holds still and
+   looks down on it at an angle. A slow wave always rolls across the square from
+   the front-right corner to the back-left, with or without music.
    A point twice as far away looks half as big (perspective). */
 function drawRibbon(t){
   const r = ribbonShape();
@@ -546,14 +547,13 @@ function drawRibbon(t){
   g0.x.globalCompositeOperation = 'source-over';
   g0.x.clearRect(0, 0, W, H);
   g0.x.globalCompositeOperation = 'lighter';
-  g0.x.lineWidth = 4;
+  g0.x.lineWidth = 2.5;
 
-  const HALF = 3.3, DEEP = 1.4, DIST = 5.2, FAN = .55;
+  const HALF = 2.7, DEEP = 2.7, DIST = 5.8, FAN = .2;  // a square: as deep as it is wide
   const f = Math.max(W, H * 1.5) * .8;                 // camera zoom
-  const yaw = Math.sin(t * .00031) * .2 + Math.sin(t * .00013 + 1) * .1;
-  const tilt = .26 + Math.sin(t * .00021) * .04;
-  const cy = Math.cos(yaw), sy = Math.sin(yaw), ct = Math.cos(tilt), st = Math.sin(tilt);
-  const lift = 2.2;                                    // height of a full-volume fold
+  const tilt = .28, ct = Math.cos(tilt), st = Math.sin(tilt);   // fixed view, looking down
+  const lift = 1.0;                                   // height of a full-volume fold
+  const swellH = .13;                    // height of the rolling corner-to-corner wave
   ribHue += .0012 + energy * .004;                     // the whole sheet's color drifts with the music
 
   ctx.globalCompositeOperation = 'lighter';
@@ -564,13 +564,13 @@ function drawRibbon(t){
     const spread = 1 - FAN / 2 + age * FAN;            // back lines wider: the fan
     for (let i = 0; i <= n; i++){
       const sx = i / n * 2 - 1, X = sx * HALF * spread;
-      const Z = (-DEEP + age * 2 * DEEP) * (1 - .85 * sx * sx);  // thinner toward the tips, like a wing
-      // The faintest ripple, so a silent sheet still breathes
-      const Y = r[i] * lift + Math.sin(X * 2.1 + t * .0009 + Z * 2.3) * .012;
-      const x1 = X * cy - Z * sy, z1 = X * sy + Z * cy;          // turn side to side
-      const y2 = Y * ct + z1 * st, z2 = z1 * ct - Y * st + DIST; // look down at an angle
-      xs[i] = W / 2 + f * x1 / z2;
-      ys[i] = H * .55 - f * y2 / z2;
+      const Z = -DEEP + age * 2 * DEEP;
+      // The wave travels along the diagonal: from front-right (X+, Z−) to back-left (X−, Z+)
+      const along = (Z - X) * .7071;
+      const Y = r[i] * lift + Math.sin(along * 1.5 - t * .0016) * swellH;
+      const y2 = Y * ct + Z * st, z2 = Z * ct - Y * st + DIST;   // look down at an angle
+      xs[i] = W / 2 + f * X / z2;
+      ys[i] = H * .56 - f * y2 / z2;
     }
     const path = new Path2D();
     path.moveTo(xs[0], ys[0]);
@@ -578,13 +578,13 @@ function drawRibbon(t){
     path.lineTo(xs[n], ys[n]);
 
     // Every line equally dim; the glow comes from lines stacking where the sheet folds.
-    // Soft fade at the front and back edges, and out at both tips.
-    const edge = Math.min(1, age / .08, (1 - age) / .25);
+    // Only a slight fade at the very front and back, so the square keeps its edges.
+    const edge = Math.min(1, .5 + age / .04, (1 - age) / .12);
     const g = ctx.createLinearGradient(xs[0], ys[0], xs[n], ys[n]);
     for (let q = 0; q <= STOPS; q++){
       const u = Math.abs(q / STOPS - .5) * 2;
       const c = .5 - .5 * Math.cos(Math.PI * 2 * (ribHue + u * .2 + age * .1));
-      g.addColorStop(q / STOPS, col(c, edge * (.16 + energy * .08) * (1 - u ** 6)));
+      g.addColorStop(q / STOPS, col(c, edge * .42 * (1 - u ** 20)));
     }
     ctx.lineWidth = .8;
     ctx.strokeStyle = g; ctx.stroke(path);
@@ -604,7 +604,7 @@ function drawRibbon(t){
     l.x.drawImage(glowLv[i + 1].c, 0, 0, l.c.width, l.c.height);
   }
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-  ctx.globalAlpha = Math.min(1, .25 + energy * .35 + pulse * .15);
+  ctx.globalAlpha = Math.min(1, .12 + energy * .15 + pulse * .08);
   ctx.drawImage(g0.c, 0, 0, W, H);
   ctx.globalAlpha = 1;
 }
