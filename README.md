@@ -2,7 +2,27 @@
 
 A music visualizer for your desktop. It shows the music already playing on your computer, or songs you drop in. It works fully offline, and nothing is uploaded or recorded.
 
-## Use it
+## Get the Mac app
+
+Mewsic for Mac listens to whatever your Mac is playing, like Spotify, Apple Music or YouTube, and draws visuals to it. There are no files to pick and no browser.
+
+1. Go to this repository's **Releases** page and download **Mewsic.dmg** from the latest release.
+2. Open it and drag **Mewsic** into **Applications**.
+3. Open Mewsic. The first time, macOS says it can't check the app for malware, because Mewsic isn't signed with a paid Apple developer account. Click **Done**, then go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to Mewsic. You only do this once.
+4. When macOS asks whether Mewsic can **record system audio**, click **Allow**. That lets it hear what's playing. Nothing is recorded or saved.
+5. Play some music.
+
+Needs macOS 14.2 (Sonoma) or later. If you see "Waiting for music…" while music is playing, open **System Settings → Privacy & Security → Screen & System Audio Recording** and turn on Mewsic.
+
+### How the Mac app is built
+
+The app is a small Swift program (`mac/Sources`) that opens a window showing the same `index.html` visualizer.
+
+- `SystemAudioTap.swift` uses a macOS feature called a *process tap* to hear the Mac's sound. It keeps the last moment of sound in a small rolling buffer.
+- `AppDelegate.swift` sends that sound to the page 60 times a second. The page splits it into pitches with a Fast Fourier Transform, the same math the browser uses for song files.
+- Every push to GitHub builds the app on one of GitHub's Macs (`.github/workflows/mac-app.yml` runs `mac/build.sh`) and posts the newest `Mewsic.dmg` on the Releases page.
+
+## Use it in a browser
 
 1. Download `index.html` from this repository (or **Code → Download ZIP**).
 2. Double-click it. It opens in your web browser. No internet, install or account needed.

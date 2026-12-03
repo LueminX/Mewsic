@@ -109,6 +109,14 @@ body.idle #help{opacity:0}
 .warn{margin:0 0 14px;padding:10px 12px;border-radius:12px;background:rgba(255,120,100,.14);border:1px solid rgba(255,140,120,.35);font-size:14px}
 .warn[hidden]{display:none}
 
+/* Mac app */
+body.app #mic, body.app #micStart, body.app #keyMic{display:none}
+#hint{position:fixed;left:50%;top:64px;transform:translateX(-50%);width:min(440px,calc(100% - 32px));border-radius:20px;padding:16px 18px;font-size:14px;z-index:5}
+#hint[hidden]{display:none}
+#hint b{display:block;font-size:15px;margin-bottom:4px}
+#hint p{margin:0 0 12px;color:var(--muted)}
+#hint .pill{padding:8px 14px;font-size:14px}
+
 @media (max-width:620px){
   .vol{display:none}
   .r2{flex-wrap:wrap;justify-content:space-between;gap:6px}
@@ -166,10 +174,15 @@ body.idle #help{opacity:0}
   <div><kbd>1 2 3</kbd>Change style</div>
   <div><kbd>T</kbd>Next color theme</div>
   <div><kbd>D</kbd>Visualize what's playing</div>
-  <div><kbd>M</kbd>Microphone on or off</div>
+  <div id="keyMic"><kbd>M</kbd>Microphone on or off</div>
   <div><kbd>F</kbd>Full screen</div>
 </div>
 
+<div id="hint" class="glass" role="status" hidden>
+  <b>Not seeing anything?</b>
+  <p>Play some music on your Mac. If music is already playing, Mewsic needs your OK: in System Settings, open Privacy &amp; Security, then Screen &amp; System Audio Recording, and turn on Mewsic.</p>
+  <button class="pill" id="openSettings">Open System Settings</button>
+</div>
 <div id="scrim"></div>
 <div id="sheet" class="glass" role="dialog" aria-modal="true" aria-labelledby="sheetH" hidden>
   <h2 id="sheetH">Visualize what's playing</h2>
@@ -250,7 +263,8 @@ addEventListener('resize', resize);
    song ─┬─> volume ─> speakers
          └─> analyser (measures the sound, silent)
    mic  ───> analyser (never sent to speakers, so no feedback) */
-let AC, analyser, volGain, freq, wave, binHz, bandRange = [];
+let AC, analyser, volGain, binHz = 0, bandRange = [];
+const freq = new Uint8Array(1024), wave = new Uint8Array(2048).fill(128);   // loudness per pitch, and the raw sound wave
 let liveStream = null, liveNode = null, liveKind = null;   // live = microphone or device sound
 
 function ensureAudio(){
@@ -265,10 +279,11 @@ function ensureAudio(){
   const silent = AC.createGain(); silent.gain.value = 0;
   src.connect(volGain).connect(AC.destination);
   src.connect(analyser).connect(silent).connect(AC.destination);
-  freq = new Uint8Array(analyser.frequencyBinCount);
-  wave = new Uint8Array(analyser.fftSize);
-  binHz = AC.sampleRate / analyser.fftSize;
-  // Split 30 Hz – 16 kHz into bands spaced the way ears hear pitch (logarithmic)
+}
+
+// Split 30 Hz – 16 kHz into bands spaced the way ears hear pitch (logarithmic)
+function initBands(rate){
+  binHz = rate / 2048; bandRange = [];
   const lo = Math.log(30), hi = Math.log(16000);
   for (let i = 0; i < BANDS; i++){
     const a = Math.floor(Math.exp(lo + (hi - lo) * i / BANDS) / binHz);
@@ -281,11 +296,15 @@ function ensureAudio(){
 const bands = new Float32Array(BANDS);   // 0..1 loudness per band, smoothed
 let bass = 0, mid = 0, treble = 0, energy = 0, pulse = 0, bassAvg = 0, lastBeat = 0;
 
-function listening(){ return liveNode || (!audio.paused && audio.src) }
+function listening(){ return liveKind || (!audio.paused && audio.src) }
+let liveData = false;   // true when real sound is coming in this frame
 
 function analyse(t){
-  const live = AC && listening();
-  if (live){
+  const rate = liveKind === 'native' ? nativeRate : AC?.sampleRate;
+  if (rate && rate / 2048 !== binHz) initBands(rate);
+  const live = liveKind === 'native' ? nativeHasSound() : !!(AC && listening());
+  liveData = live;
+  if (live && liveKind !== 'native'){   // the Mac app fills freq and wave itself
     analyser.getByteFrequencyData(freq);
     analyser.getByteTimeDomainData(wave);
   }
@@ -349,7 +368,7 @@ function drawHalo(t){
   ctx.beginPath();
   const pts = 180;
   for (let i = 0; i <= pts; i++){
-    const w = wave && listening() ? (wave[(i % pts) * 5] - 128) / 128 : Math.sin(t * .002 + i * .2) * .03;
+    const w = liveData ? (wave[(i % pts) * 5] - 128) / 128 : Math.sin(t * .002 + i * .2) * .03;
     const r = R * .82 + w * R * .35;
     const a = (i / pts) * Math.PI * 2 + spin;
     const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
@@ -396,7 +415,7 @@ function drawWaves(t){
   ctx.beginPath();
   const y0 = H * .22, n = 256;
   for (let i = 0; i <= n; i++){
-    const w = wave && listening() ? (wave[i * 4] - 128) / 128 : Math.sin(t * .003 + i * .08) * .02;
+    const w = liveData ? (wave[i * 4] - 128) / 128 : Math.sin(t * .003 + i * .08) * .02;
     const x = i / n * W, y = y0 + w * H * .12;
     i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
   }
@@ -459,7 +478,7 @@ function addFiles(list){
   if (!files.length){ toast("That doesn't look like a music file."); return }
   const first = queue.length;
   files.forEach(f => queue.push({name: nameOf(f), url: URL.createObjectURL(f)}));
-  if (liveNode || idx < 0 || audio.paused) playAt(first);
+  if (liveKind || idx < 0 || audio.paused) playAt(first);
   else { toast(`Added ${files.length} song${files.length > 1 ? 's' : ''} to the queue`); updateNow() }
 }
 
@@ -473,8 +492,8 @@ async function playAt(i){
   showPlayer(); updateNow();
 }
 function togglePlay(){
-  if (liveNode){ stopLive(); return }
-  if (idx < 0){ $('file').click(); return }
+  if (liveKind){ stopLive(); return }
+  if (idx < 0){ native ? startNative() : $('file').click(); return }
   ensureAudio(); AC.resume();
   audio.paused ? audio.play() : audio.pause();
 }
@@ -498,11 +517,86 @@ function useLive(stream, kind){
   showPlayer(); updateNow();
 }
 function stopLive(){
-  if (!liveNode) return;
-  liveNode.disconnect(); liveStream.getTracks().forEach(t => t.stop());
+  if (!liveKind) return;
+  if (liveKind === 'native') nativePost('stop');
+  else { liveNode.disconnect(); liveStream.getTracks().forEach(t => t.stop()) }
   liveNode = liveStream = liveKind = null;
   updateNow();
 }
+
+/* ---------- Mac app: the app hears the whole Mac and sends the sound here ----------
+   The Swift side (mac/Sources) calls mewsicNative.push() about 60 times a second
+   with the latest 2048 sound samples. We turn them into pitches ourselves,
+   the same way the browser's analyser does. */
+const native = window.webkit?.messageHandlers?.mewsic;
+const nativePost = cmd => native?.postMessage({cmd});
+let nativeRate = 48000, nativeHeardAt = -1e9, nativeStartedAt = 0;
+const nativeHasSound = () => performance.now() - nativeHeardAt < 1500;
+
+// Fast Fourier transform: splits a slice of sound into the pitches it's made of
+const FFT_N = 2048, HALF = FFT_N / 2;
+const re = new Float32Array(FFT_N), im = new Float32Array(FFT_N), smoothMag = new Float32Array(HALF);
+const blackman = Float32Array.from({length: FFT_N}, (_, i) => .42 - .5 * Math.cos(2 * Math.PI * i / FFT_N) + .08 * Math.cos(4 * Math.PI * i / FFT_N));
+const bitRev = new Uint16Array(FFT_N);
+for (let i = 0, bits = Math.log2(FFT_N); i < FFT_N; i++){ let r = 0; for (let b = 0; b < bits; b++) r |= ((i >> b) & 1) << (bits - 1 - b); bitRev[i] = r }
+const cosT = Float32Array.from({length: HALF}, (_, i) => Math.cos(-2 * Math.PI * i / FFT_N));
+const sinT = Float32Array.from({length: HALF}, (_, i) => Math.sin(-2 * Math.PI * i / FFT_N));
+function fft(){
+  for (let i = 0; i < FFT_N; i++){ const j = bitRev[i]; if (j > i){ [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]] } }
+  for (let size = 2; size <= FFT_N; size *= 2){
+    const half = size / 2, step = FFT_N / size;
+    for (let start = 0; start < FFT_N; start += size){
+      for (let k = 0; k < half; k++){
+        const c = cosT[k * step], s = sinT[k * step], a = start + k, b = a + half;
+        const tr = re[b] * c - im[b] * s, ti = re[b] * s + im[b] * c;
+        re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
+      }
+    }
+  }
+}
+function takeSamples(samples){
+  let peak = 0;
+  for (let i = 0; i < FFT_N; i++){
+    const v = samples[i] || 0;
+    wave[i] = Math.max(0, Math.min(255, 128 + v * 128));
+    if (Math.abs(v) > peak) peak = Math.abs(v);
+    re[i] = v * blackman[i]; im[i] = 0;
+  }
+  if (peak > .003) nativeHeardAt = performance.now();
+  fft();
+  for (let k = 0; k < HALF; k++){
+    smoothMag[k] = .75 * smoothMag[k] + .25 * Math.hypot(re[k], im[k]) / FFT_N;   // same smoothing as the browser
+    const db = 20 * Math.log10(smoothMag[k] || 1e-12);
+    freq[k] = Math.max(0, Math.min(255, (db + 100) / 70 * 255));                 // -100 dB → 0, -30 dB → 255
+  }
+}
+window.mewsicNative = {
+  push(b64){
+    if (liveKind !== 'native') return;
+    const bin = atob(b64), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    takeSamples(new Float32Array(bytes.buffer));
+  },
+  status(s){
+    if (s.ok){ nativeRate = s.rate || 48000; return }
+    if (liveKind === 'native'){ liveKind = null; updateNow() }
+    toast("Mewsic couldn't start listening" + (s.error ? `: ${s.error}` : ''));
+  },
+};
+function startNative(){
+  if (liveKind === 'native'){ stopLive(); return }
+  stopLive(); audio.pause();
+  liveKind = 'native';
+  nativeStartedAt = performance.now(); nativeHeardAt = -1e9; smoothMag.fill(0);
+  nativePost('start');
+  showPlayer(); updateNow();
+}
+// Show the help card if nothing has been heard for a while, and keep the subtitle current
+setInterval(() => {
+  const waiting = liveKind === 'native' && !nativeHasSound();
+  $('hint').hidden = !(waiting && performance.now() - nativeStartedAt > 7000);
+  if (liveKind === 'native') $('sub').textContent = waiting ? 'Waiting for music…' : 'Listening to this Mac';
+}, 500);
 
 /* Device sound goes through the browser's screen-share window, the only way a web page may hear other apps */
 const isChromium = !!navigator.userAgentData?.brands?.some(b => /Chromium/.test(b.brand));
@@ -572,15 +666,15 @@ function setFill(el){ el.style.setProperty('--p', (el.value - el.min) / (el.max 
 
 function showPlayer(){ $('intro').classList.add('gone'); $('bar').hidden = false; poke() }
 function updatePlayIcon(){
-  const playing = liveNode || !audio.paused;
+  const playing = liveKind || !audio.paused;
   $('playIcon').innerHTML = playing ? '<path d="M6 4h4v16H6zm8 0h4v16h-4z"/>' : '<path d="M7 4.5v15L19.5 12z"/>';
   $('play').setAttribute('aria-label', playing ? 'Pause' : 'Play');
 }
 function updateNow(){
-  const m = !!liveNode, label = liveKind === 'device' ? "What's playing" : 'Microphone';
+  const m = !!liveKind, label = liveKind === 'mic' ? 'Microphone' : "What's playing";
   $('title').textContent = m ? label : idx >= 0 ? queue[idx].name : 'Nothing playing';
-  $('sub').textContent = liveKind === 'device' ? 'Sound shared from this device' : m ? 'Listening to the room' : idx >= 0 ? `Song ${idx + 1} of ${queue.length}` : ' ';
-  for (const [id, kind] of [['mic', 'mic'], ['device', 'device']]){
+  $('sub').textContent = liveKind === 'native' ? (nativeHasSound() ? 'Listening to this Mac' : 'Waiting for music…') : liveKind === 'device' ? 'Sound shared from this device' : m ? 'Listening to the room' : idx >= 0 ? `Song ${idx + 1} of ${queue.length}` : ' ';
+  for (const [id, kind] of [['mic', 'mic'], ['device', native ? 'native' : 'device']]){
     $(id).classList.toggle('on', liveKind === kind);
     $(id).setAttribute('aria-pressed', liveKind === kind);
   }
@@ -642,7 +736,8 @@ $('pick').onclick = $('add').onclick = () => $('file').click();
 $('file').onchange = e => { addFiles(e.target.files); e.target.value = '' };
 $('micStart').onclick = startMic;
 $('mic').onclick = () => liveKind === 'mic' ? stopLive() : startMic();
-$('deviceStart').onclick = $('device').onclick = startDevice;
+$('deviceStart').onclick = $('device').onclick = () => native ? startNative() : startDevice();
+$('openSettings').onclick = () => nativePost('openSettings');
 $('sheetGo').onclick = captureDevice;
 $('sheetCancel').onclick = $('scrim').onclick = closeSheet;
 $('play').onclick = togglePlay;
@@ -654,6 +749,7 @@ $('themes').onclick = e => { const b = e.target.closest('[data-theme]'); if (b) 
 $('help').onclick = () => { const o = $('keys').classList.toggle('open'); $('help').setAttribute('aria-expanded', o) };
 
 function toggleFull(){
+  if (native){ nativePost('fullscreen'); return }
   if (document.fullscreenElement) document.exitFullscreen();
   else document.documentElement.requestFullscreen?.().catch(() => toast("Full screen isn't available here"));
 }
@@ -665,12 +761,12 @@ addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if (k === ' ' && !onControl){ e.preventDefault(); togglePlay() }
   else if (e.target.type === 'range') return;
-  else if (k === 'arrowright' && idx >= 0 && !liveNode) audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 5);
-  else if (k === 'arrowleft' && idx >= 0 && !liveNode) audio.currentTime = Math.max(0, audio.currentTime - 5);
+  else if (k === 'arrowright' && idx >= 0 && !liveKind) audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 5);
+  else if (k === 'arrowleft' && idx >= 0 && !liveKind) audio.currentTime = Math.max(0, audio.currentTime - 5);
   else if (k === 'n') next();
   else if (k === 'f') toggleFull();
-  else if (k === 'm') liveKind === 'mic' ? stopLive() : startMic();
-  else if (k === 'd') startDevice();
+  else if (k === 'm' && !native) liveKind === 'mic' ? stopLive() : startMic();
+  else if (k === 'd') native ? startNative() : startDevice();
   else if (k === 't'){ const ks = Object.keys(THEMES); setTheme(ks[(ks.indexOf(theme) + 1) % ks.length]); toast(theme[0].toUpperCase() + theme.slice(1)) }
   else if (k >= '1' && k <= String(MODES.length)) setMode(+k - 1);
   else if (k === 'escape'){ $('keys').classList.remove('open'); closeSheet() }
@@ -688,6 +784,11 @@ addEventListener('drop', e => {
 
 /* ---------- Start ---------- */
 buildTheme(); buildPickers(); resize(); updateNow();
+if (native){
+  document.body.classList.add('app');
+  $('device').setAttribute('aria-label', 'Listen to this Mac');
+  startNative();
+}
 requestAnimationFrame(frame);
 </script>
 </body>

@@ -1,0 +1,42 @@
+# Builds the Mac app on one of GitHub's Macs every time code is pushed,
+# then posts Mewsic.dmg on the repository's Releases page.
+name: Build Mac app
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # lets it post the download on the Releases page
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Mewsic.app and Mewsic.dmg
+        run: bash mac/build.sh
+
+      - name: Keep the build with this run
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mewsic-mac
+          path: build/Mewsic.dmg
+
+      - name: Post it as the latest preview download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete preview --yes --cleanup-tag || true
+          gh release create preview build/Mewsic.dmg \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "Mewsic (latest preview)" \
+            --notes "Built from \`${GITHUB_REF_NAME}\` at ${GITHUB_SHA::7}.
+
+          **To install:** open Mewsic.dmg and drag Mewsic into Applications.
+
+          **First time you open it:** macOS says it can't check the app for malware, because Mewsic isn't signed with a paid Apple developer account. Click **Done**, then open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to Mewsic. You only do this once.
+
+          Needs macOS 14.2 (Sonoma) or later."
