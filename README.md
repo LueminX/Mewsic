@@ -52,6 +52,7 @@ To stop, click the screen button in Mewsic again, or **Stop sharing** in Chrome'
 - **Halo:** a ring of bars that spins and pulses with the bass.
 - **Waves:** layered hills that rise and fall with each pitch range.
 - **Nebula:** a swirling galaxy of particles that bursts on every beat.
+- **Ribbon:** a glowing 3D ribbon of fine lines. The front line is the music right now, and each line behind it is a moment earlier, so the sound flows back through it.
 
 Each style comes in five color themes: Aurora, Sunset, Ocean, Neon and Mono. Your choices are remembered.
 
@@ -62,7 +63,7 @@ Each style comes in five color themes: Aurora, Sunset, Ocean, Neon and Mono. You
 | Space | Play or pause |
 | ← → | Skip back or ahead 5 seconds |
 | N | Next song |
-| 1 2 3 | Change style |
+| 1 2 3 4 | Change style |
 | T | Next color theme |
 | D | Visualize what's playing |
 | M | Microphone on or off |

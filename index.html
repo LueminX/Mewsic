@@ -171,7 +171,7 @@ body.app #mic, body.app #micStart, body.app #keyMic{display:none}
   <div><kbd>Space</kbd>Play or pause</div>
   <div><kbd>← →</kbd>Skip back or ahead 5 seconds</div>
   <div><kbd>N</kbd>Next song</div>
-  <div><kbd>1 2 3</kbd>Change style</div>
+  <div><kbd>1–4</kbd>Change style</div>
   <div><kbd>T</kbd>Next color theme</div>
   <div><kbd>D</kbd>Visualize what's playing</div>
   <div id="keyMic"><kbd>M</kbd>Microphone on or off</div>
@@ -208,6 +208,7 @@ const MODES = [
   {id:'halo',   name:'Halo',   fade:.28},  // fade = how fast old frames disappear (lower = longer trails)
   {id:'waves',  name:'Waves',  fade:.32},
   {id:'nebula', name:'Nebula', fade:.14},
+  {id:'ribbon', name:'Ribbon', fade:1},    // redraws fully each frame, on a tinted background
 ];
 const THEMES = {
   aurora:['#3df5c4','#4cc9f0','#7b5cff','#f15bb5'],
@@ -457,13 +458,105 @@ function drawNebula(t){
   ctx.fillStyle = g; ctx.beginPath(); ctx.arc(W / 2, H / 2, R * 3, 0, 7); ctx.fill();
 }
 
+/* ---------- Visual: Ribbon ----------
+   A sheet of fine lines seen in 3D. The front line is the music right now;
+   each line behind it is the music a moment earlier, so sound flows back
+   through the ribbon. Lines add their light together, so where they bunch
+   up (the bass peak in the middle) they glow white-hot. */
+const RIB_LINES = 70, RIB_PTS = 160, RIB_HALF = RIB_PTS / 2;
+const ribHist = [];
+// A tiny copy of the lines, stretched up as a soft glow
+const glowLayer = document.createElement('canvas'), gctx = glowLayer.getContext('2d');
+function shade(hex, k){ return hex.slice(1).match(/../g).map(h => Math.round(parseInt(h, 16) * k)) }
+function ribbonBackground(){
+  // Deep tint of the theme's last color in the middle, near-black at the edges (a vignette)
+  const [r, g, b] = shade(THEMES[theme][3], .19), [er, eg, eb] = shade(THEMES[theme][3], .03);
+  const bg = ctx.createRadialGradient(W / 2, H * .5, 0, W / 2, H * .5, Math.hypot(W, H) * .58);
+  bg.addColorStop(0, `rgb(${r},${g},${b})`); bg.addColorStop(1, `rgb(${er},${eg},${eb})`);
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+}
+function ribbonRow(){
+  // Newest slice of music, centre = bass, edges = treble, with smooth curves between bands
+  const raw = new Float32Array(RIB_HALF), row = new Float32Array(RIB_HALF);
+  for (let j = 0; j < RIB_HALF; j++){
+    const f = (j / (RIB_HALF - 1)) ** 1.3 * (BANDS * .8);
+    const a = Math.floor(f), w = f - a;
+    raw[j] = bands[a] * (1 - w) + bands[Math.min(BANDS - 1, a + 1)] * w;
+  }
+  let mean = 0;
+  for (let j = 0; j < RIB_HALF; j++) mean += raw[j] / RIB_HALF;
+  for (let j = 0; j < RIB_HALF; j++){   // soften with neighbours
+    let sum = 0, n = 0;
+    for (let d = -3; d <= 3; d++){ const q = j + d; if (q >= 0 && q < RIB_HALF){ sum += raw[q]; n++ } }
+    // Compare each pitch with the overall loudness, so the ribbon peaks instead of lifting as a block
+    row[j] = Math.min(1.2, Math.max(0, sum / n - mean * .55) * 1.9) ** 1.3;
+  }
+  return row;
+}
+function drawRibbon(t){
+  ribHist.unshift(ribbonRow());
+  if (ribHist.length > RIB_LINES) ribHist.pop();
+  ribbonBackground();
+
+  // Glow layer: a tiny canvas (1/8 size). Stretching it back up blurs it into a soft halo.
+  const gw = Math.max(1, Math.round(W / 8)), gh = Math.max(1, Math.round(H / 8));
+  if (glowLayer.width !== gw || glowLayer.height !== gh){ glowLayer.width = gw; glowLayer.height = gh }
+  gctx.setTransform(gw / W, 0, 0, gh / H, 0, 0);
+  gctx.globalCompositeOperation = 'source-over';
+  gctx.clearRect(0, 0, W, H);
+  gctx.globalCompositeOperation = 'lighter';
+  gctx.lineWidth = 10;   // thick on the tiny canvas = soft after stretching
+
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineWidth = 1;
+  const shift = t * .00004;
+  for (let k = ribHist.length - 1; k >= 0; k--){
+    const z = k / (RIB_LINES - 1);              // 0 = front, 1 = back
+    const persp = 1 / (1 + z * .35);            // farther lines look a little smaller
+    const r = ribHist[k];
+    const cy = H * .6 - z * H * .07;
+    const spread = W * .6 * persp;
+    const amp = H * .3 * persp;
+
+    // Colors drift along the line and through the depth, mirrored from the centre,
+    // and the middle is brighter so overlapping lines glow white there
+    const g = ctx.createLinearGradient(W / 2 - spread * 1.25, 0, W / 2 + spread * 1.25, 0);
+    for (let q = 0; q <= 10; q++){
+      const u = Math.abs(q / 10 - .5) * 2;
+      const c = .5 - .5 * Math.cos(Math.PI * 2 * (u * .5 + shift + z * .15));
+      g.addColorStop(q / 10, col(c, (.05 + .3 * (1 - z * .7)) * (1.9 - u * 1.3) * (.75 + energy)));
+    }
+    const path = new Path2D();
+    for (let i = 0; i <= RIB_PTS; i++){
+      const sx = i / RIB_PTS * 2 - 1;           // -1 left edge … 1 right edge
+      const fj = Math.abs(sx) * (RIB_HALF - 1), j = Math.floor(fj), w = fj - j;
+      const v = r[j] * (1 - w) + r[Math.min(RIB_HALF - 1, j + 1)] * w;
+      const sway = Math.sin(sx * 2.6 + t * .0009 + z * 2.2) * H * .045 * (1 + energy)
+                 + Math.sin(sx * 6.1 - t * .0014 + z * 3.4) * H * .014;
+      const peak = .5 + .85 * Math.exp(-sx * sx / .045);   // tallest in the middle, like a crest
+      const x = W / 2 + sx * spread * 1.25;
+      const y = cy - v * amp * peak * (1 - Math.abs(sx) * .3) + sway * persp * (.6 + Math.abs(sx) * .6);
+      i ? path.lineTo(x, y) : path.moveTo(x, y);
+    }
+    ctx.strokeStyle = g; ctx.stroke(path);
+    if (k % 3 === 0){ gctx.strokeStyle = g; gctx.stroke(path) }   // every third line is plenty for the glow
+  }
+
+  ctx.globalAlpha = .55 + pulse * .45;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(glowLayer, 0, 0, W, H);
+  ctx.globalAlpha = 1;
+}
+
 /* ---------- Main loop ---------- */
-const DRAW = {halo: drawHalo, waves: drawWaves, nebula: drawNebula};
+const DRAW = {halo: drawHalo, waves: drawWaves, nebula: drawNebula, ribbon: drawRibbon};
 function frame(t){
   analyse(t);
   ctx.globalCompositeOperation = 'source-over';
-  ctx.fillStyle = `rgba(5,6,10,${MODES[mode].fade})`;
-  ctx.fillRect(0, 0, W, H);
+  if (MODES[mode].fade < 1){
+    ctx.fillStyle = `rgba(5,6,10,${MODES[mode].fade})`;
+    ctx.fillRect(0, 0, W, H);
+  }
   DRAW[MODES[mode].id](t);
   requestAnimationFrame(frame);
 }
@@ -707,7 +800,7 @@ function buildPickers(){
     `<button class="sw" role="radio" aria-label="${k[0].toUpperCase() + k.slice(1)} colors" aria-checked="${k === theme}" data-theme="${k}"
       style="background:linear-gradient(135deg,${THEMES[k][0]},${THEMES[k][2]})"></button>`).join('');
 }
-function setMode(i){ mode = (i + MODES.length) % MODES.length; keep('mode', MODES[mode].id); parts.length = 0; ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#05060a'; ctx.fillRect(0, 0, W, H); buildPickers(); toast(MODES[mode].name) }
+function setMode(i){ mode = (i + MODES.length) % MODES.length; keep('mode', MODES[mode].id); parts.length = 0; ribHist.length = 0; ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#05060a'; ctx.fillRect(0, 0, W, H); buildPickers(); toast(MODES[mode].name) }
 function setTheme(k){ theme = k; keep('theme', k); buildTheme(); buildPickers() }
 
 /* ---------- Toast ---------- */
