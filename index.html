@@ -256,9 +256,14 @@ function col(t, a = 1){
 
 /* ---------- Canvas size ---------- */
 let W = 0, H = 0;
+/* Drawing resolution. Retina screens have 4 pixels per point, and full screen
+   can mean 6+ million pixels a frame. Cap it, and let `quality` drop a little
+   on its own if frames start running slow (thin glowing lines hide it well). */
+const MAX_PIXELS = 3.2e6;
+let quality = 1;
 function resize(){
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
   W = innerWidth; H = innerHeight;
+  const dpr = Math.max(.75, Math.min(2, window.devicePixelRatio || 1, Math.sqrt(MAX_PIXELS / (W * H))) * quality);
   cv.width = W * dpr; cv.height = H * dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = '#05060a'; ctx.fillRect(0, 0, W, H);
@@ -468,28 +473,26 @@ function drawNebula(t){
    each line behind it is the music a moment earlier, so sound flows back
    through the ribbon. Lines add their light together, so where they bunch
    up (the bass peak in the middle) they glow white-hot. */
-const RIB_LINES = 110;   // strips, front to back (each one is the music a moment earlier)
+const RIB_LINES = 170;   // strips, front to back (each one is the music a moment earlier)
 const RIB_CTRL = 64;     // smooth control points across each strip
 const ribHist = [];
-let ribPrev = null;
+let ribPrev = null, ribLevel = null;
 function shade(hex, k){ return hex.slice(1).match(/../g).map(h => Math.round(parseInt(h, 16) * k)) }
 function ribbonBackground(){
   // Deep tint of the theme's last color in the middle, near-black at the edges (a vignette)
   const [r, g, b] = shade(THEMES[theme][3], .19), [er, eg, eb] = shade(THEMES[theme][3], .03);
-  const bg = ctx.createRadialGradient(W / 2, H * .5, 0, W / 2, H * .5, Math.hypot(W, H) * .58);
+  const bg = ctx.createRadialGradient(W / 2, H * .45, 0, W / 2, H * .45, Math.hypot(W, H) * .6);
   bg.addColorStop(0, `rgb(${r},${g},${b})`); bg.addColorStop(1, `rgb(${er},${eg},${eb})`);
   ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
 }
 function ribbonRow(){
-  // Mirrored across the full width (centre = bass), so the middle is smooth instead of a "V"
+  // Mirrored across the width: bass in the middle, highs toward both sides
   const n = RIB_CTRL, raw = new Float32Array(n + 1), row = new Float32Array(n + 1);
-  let mean = 0;
   for (let i = 0; i <= n; i++){
     const f = Math.abs(i / n * 2 - 1) ** 1.3 * (BANDS * .8), a = Math.floor(f), w = f - a;
     raw[i] = bands[a] * (1 - w) + bands[Math.min(BANDS - 1, a + 1)] * w;
-    mean += raw[i] / (n + 1);
   }
-  if (!ribPrev) ribPrev = new Float32Array(n + 1);
+  if (!ribPrev){ ribPrev = new Float32Array(n + 1); ribLevel = new Float32Array(n + 1).fill(.3) }
   for (let i = 0; i <= n; i++){
     let sum = 0, wsum = 0;                                // gentle bell-shaped blur across neighbours
     for (let d = -5; d <= 5; d++){
@@ -497,8 +500,12 @@ function ribbonRow(){
       if (q < 0 || q > n) continue;
       const wgt = Math.exp(-d * d / 10); sum += raw[q] * wgt; wsum += wgt;
     }
-    const v = Math.min(1.2, Math.max(0, sum / wsum - mean * .55) * 1.9) ** 1.3;   // peaks, not a lifted block
-    row[i] = ribPrev[i] = ribPrev[i] * .5 + v * .5;      // and smooth over time, so strips flow into each other
+    const v = sum / wsum;
+    // Each pitch gets its own automatic volume: it rises by how loud it is compared with
+    // its own recent level, so bass doesn't tower over everything else
+    ribLevel[i] = Math.max(v, ribLevel[i] * .996, .12);
+    const even = Math.min(1, v / ribLevel[i]) ** 2.2;
+    row[i] = ribPrev[i] = ribPrev[i] * .55 + even * .45;   // smooth over time, so strips flow into each other
   }
   return row;
 }
@@ -512,6 +519,10 @@ function glowSizes(){
   });
 }
 
+/* The ribbon is a big square sheet lying in 3D, seen from above at an angle.
+   World units: the sheet is wider than the screen and 4.2 deep; the camera sits back and low,
+   so the strips stay tightly packed from the front edge to the back.
+   A point at depth z appears 1/z as big (perspective), so far strips crowd together. */
 function drawRibbon(t){
   ribHist.unshift(ribbonRow());
   if (ribHist.length > RIB_LINES) ribHist.pop();
@@ -523,45 +534,48 @@ function drawRibbon(t){
   g0.x.globalCompositeOperation = 'source-over';
   g0.x.clearRect(0, 0, W, H);
   g0.x.globalCompositeOperation = 'lighter';
-  g0.x.lineWidth = 7;
+  g0.x.lineWidth = 6;
+
+  const f = Math.max(W, H * 1.4) * .62;       // camera zoom
+  const Z0 = 2, DEPTH = 4.2, HALF = 2.8;      // near edge, depth and half-width of the sheet
+  const horizon = H * .12, camH = H * .8 * Z0 / f;   // front edge near the bottom, back edge high up
+  const lift = .26 + bass * .04;              // how tall the waves stand (gentle, and even)
 
   ctx.globalCompositeOperation = 'lighter';
   const shift = t * .00004, n = RIB_CTRL;
   const xs = new Float32Array(n + 1), ys = new Float32Array(n + 1);
   for (let k = ribHist.length - 1; k >= 0; k--){
-    const age = k / (RIB_LINES - 1);            // 0 = front (now), 1 = back (oldest)
-    const sc = 1 / (1 + age * 1.9);             // perspective: the back strips are about a third the size
-    const baseY = H * .78 - (1 - sc) * H * .55;  // and recede up toward the horizon
-    const spread = W * .78 * Math.sqrt(sc);   // far strips stay wide, so they still reach the edges
-    const amp = H * .34 * sc;
+    const age = k / (RIB_LINES - 1);          // 0 = front edge (now), 1 = back edge (oldest)
+    const z = Z0 + age * DEPTH, sc = f / z;   // perspective scale for this strip
+    const ground = horizon + camH * sc;
     const r = ribHist[k];
 
     for (let i = 0; i <= n; i++){
-      const sx = i / n * 2 - 1;                 // -1 left … 1 right
-      const sway = Math.sin(sx * 2.4 + t * .0008 + age * 4.2) * H * .05 * (1 + energy)
-                 + Math.sin(sx * 5.3 - t * .0012 + age * 7.1) * H * .015;
-      const crest = .55 + .8 * Math.exp(-sx * sx / .06);   // tallest in the middle
-      xs[i] = W / 2 + sx * spread * 1.3;
-      ys[i] = baseY - r[i] * amp * crest + sway * sc;
+      const sx = i / n * 2 - 1;               // -1 left … 1 right
+      const X = sx * HALF;
+      // A slow rolling swell through the sheet, so it moves like fabric even when quiet
+      const swell = Math.sin(X * 1.6 + t * .0007 + z * 1.9) * .05 + Math.sin(X * 3.7 - t * .001 + z * 3.1) * .02;
+      xs[i] = W / 2 + X * sc;
+      ys[i] = ground - (r[i] * lift + swell * (1 + energy)) * sc;
     }
-    // Smooth curve through the points (each point bends the line, none make a corner)
     const path = new Path2D();
     path.moveTo(xs[0], ys[0]);
     for (let i = 1; i < n; i++) path.quadraticCurveTo(xs[i], ys[i], (xs[i] + xs[i + 1]) / 2, (ys[i] + ys[i + 1]) / 2);
     path.lineTo(xs[n], ys[n]);
 
-    // Colors drift along the strip and through the depth; far strips fade into the distance
-    const g = ctx.createLinearGradient(W / 2 - spread * 1.3, 0, W / 2 + spread * 1.3, 0);
-    const fog = .035 + .25 * sc ** 1.6;
+    // Colors drift along the strip and through the depth; fade in at the front, into fog at the back,
+    // and out at both side edges
+    const g = ctx.createLinearGradient(xs[0], 0, xs[n], 0);
+    const fade = Math.min(1, age / .06) * (1 - age) ** 1.3;
+    const bright = (.04 + .22 * fade) * (.8 + energy * .8);
     for (let q = 0; q <= 6; q++){
       const u = Math.abs(q / 6 - .5) * 2;
-      const c = .5 - .5 * Math.cos(Math.PI * 2 * (u * .5 + shift + age * .35));
-      const edge = 1 - u ** 3;                  // fade out at both ends instead of stopping abruptly
-      g.addColorStop(q / 6, col(c, fog * (1.8 - u * 1.2) * edge * (.75 + energy)));
+      const c = .5 - .5 * Math.cos(Math.PI * 2 * (u * .5 + shift + age * .4));
+      g.addColorStop(q / 6, col(c, bright * (1.5 - u * .7) * (1 - u ** 4)));
     }
-    ctx.lineWidth = .6 + .8 * sc;
+    ctx.lineWidth = .5 + .7 * (1 - age);
     ctx.strokeStyle = g; ctx.stroke(path);
-    if (k % 2 === 0){ g0.x.strokeStyle = g; g0.x.stroke(path) }
+    if (k % 4 === 0){ g0.x.strokeStyle = g; g0.x.stroke(path) }
   }
 
   // Blur the glow: shrink step by step, then add each blurrier step back on top
@@ -577,14 +591,25 @@ function drawRibbon(t){
     l.x.drawImage(glowLv[i + 1].c, 0, 0, l.c.width, l.c.height);
   }
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-  ctx.globalAlpha = .45 + pulse * .35;
+  ctx.globalAlpha = .5 + pulse * .3;
   ctx.drawImage(g0.c, 0, 0, W, H);
   ctx.globalAlpha = 1;
 }
 
 /* ---------- Main loop ---------- */
 const DRAW = {halo: drawHalo, waves: drawWaves, nebula: drawNebula, ribbon: drawRibbon};
+let lastT = 0, slowSum = 0, slowN = 0, goodChecks = 0;
+function adaptQuality(t){
+  const dt = t - lastT; lastT = t;
+  if (dt <= 0 || dt > 250) return;            // ignore pauses (hidden tab, etc.)
+  slowSum += dt; slowN++;
+  if (slowN < 45) return;
+  const avg = slowSum / slowN; slowSum = slowN = 0;
+  if (avg > 21 && quality > .55){ quality *= .85; goodChecks = 0; resize() }   // too slow: draw fewer pixels
+  else if (avg < 17.5 && quality < 1 && ++goodChecks >= 6){ quality = Math.min(1, quality / .85); goodChecks = 0; resize() }
+}
 function frame(t){
+  adaptQuality(t);
   analyse(t);
   ctx.globalCompositeOperation = 'source-over';
   if (MODES[mode].fade < 1){
@@ -893,7 +918,7 @@ function buildPickers(){
     `<button class="sw" role="radio" aria-label="${k[0].toUpperCase() + k.slice(1)} colors" aria-checked="${k === theme}" data-theme="${k}"
       style="background:linear-gradient(135deg,${THEMES[k][0]},${THEMES[k][2]})"></button>`).join('');
 }
-function setMode(i){ mode = (i + MODES.length) % MODES.length; keep('mode', MODES[mode].id); parts.length = 0; ribHist.length = 0; ribPrev = null; ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#05060a'; ctx.fillRect(0, 0, W, H); buildPickers(); toast(MODES[mode].name) }
+function setMode(i){ mode = (i + MODES.length) % MODES.length; keep('mode', MODES[mode].id); parts.length = 0; ribHist.length = 0; ribPrev = ribLevel = null; ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#05060a'; ctx.fillRect(0, 0, W, H); buildPickers(); toast(MODES[mode].name) }
 function setTheme(k){ theme = k; keep('theme', k); buildTheme(); buildPickers() }
 
 /* ---------- Toast ---------- */
