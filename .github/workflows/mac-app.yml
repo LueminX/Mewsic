@@ -1,10 +1,13 @@
-# Builds the Mac app on one of GitHub's Macs every time code is pushed,
-# then posts Mewsic.dmg on the repository's Releases page.
+# Builds the Mac app on one of GitHub's Macs and posts Mewsic.dmg on the
+# repository's Releases page. Runs when asked (Actions tab → Build Mac app →
+# Run workflow) and whenever main changes. Day-to-day changes are tried out
+# in the artifact preview first, so they don't need a new .dmg each time.
 name: Build Mac app
 
 on:
-  push:
   workflow_dispatch:
+  push:
+    branches: [main]
 
 permissions:
   contents: write   # lets it post the download on the Releases page
