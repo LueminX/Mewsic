@@ -52,7 +52,7 @@ To stop, click the screen button in Mewsic again, or **Stop sharing** in Chrome'
 - **Halo:** a ring of bars that spins and pulses with the bass.
 - **Waves:** layered hills that rise and fall with each pitch range.
 - **Nebula:** a swirling galaxy of particles that bursts on every beat.
-- **Ribbon:** a big glowing sheet of fine lines in 3D. With no music it lies flat. The music pushes sharp peaks up out of it: the bass makes one tall spike in the middle, and the higher pitches spread out toward the tips. The front line is the music right now and each line behind it is a moment earlier, so the peaks slide back into the distance. Loud parts glow white-hot, and the whole sheet slowly changes color with the music.
+- **Ribbon:** a big sheet of fine glowing lines in 3D, folded like a paper fan. Every line takes the same shape, the music right now, so the whole sheet rises and folds together. With no music it lies flat. The bass makes one tall spike in the middle, and the higher pitches spread into folds that taper to points at the wing tips. Where a fold turns toward you, the lines stack up and glow.
 
 Each style comes in five color themes: Aurora, Sunset, Ocean, Neon and Mono. Your choices are remembered.
 

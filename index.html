@@ -276,6 +276,7 @@ addEventListener('resize', resize);
    mic  ───> analyser (never sent to speakers, so no feedback) */
 let AC, analyser, volGain, binHz = 0, bandRange = [];
 const freq = new Uint8Array(1024), wave = new Uint8Array(2048).fill(128);   // loudness per pitch, and the raw sound wave
+const freqDb = new Float32Array(1024).fill(-160);   // the same loudness in decibels, without the 0–255 cap (Ribbon uses it)
 let liveStream = null, liveNode = null, liveKind = null;   // live = microphone or device sound
 
 function ensureAudio(){
@@ -317,6 +318,7 @@ function analyse(t){
   liveData = live;
   if (live && liveKind !== 'native'){   // the Mac app fills freq and wave itself
     analyser.getByteFrequencyData(freq);
+    analyser.getFloatFrequencyData(freqDb);
     analyser.getByteTimeDomainData(wave);
   }
   let sum = 0;
@@ -469,19 +471,17 @@ function drawNebula(t){
 }
 
 /* ---------- Visual: Ribbon ----------
-   A big square sheet of fine lines, seen in 3D. With no music it lies flat.
-   The front line is the music right now; each line behind it is a moment
-   earlier, so peaks rise at the front and slide back into the distance.
+   A big sheet of fine lines in 3D, folded like a paper fan. Every line is the
+   same shape (the music right now), repeated from front to back, so the whole
+   sheet rises and folds together. With no music it lies flat.
    Pitches are laid out evenly (a "linear" scale), mirrored from the middle:
    the bass gets only a thin slice in the center, so a deep note makes one
-   tall, sharp spike there, and the highs spread out and taper toward the
-   tips. There is no auto volume: quiet music stays low and calm, loud hits
-   stand tall and glow white-hot. */
-const RIB_LINES = 190;   // strips, front to back (each one is the music a moment earlier)
-const RIB_PTS = 128;     // points across each strip
-const RIB_RANGE = .35;   // how much of the pitch range to show, from the bottom (like vizz: the top 65% is mostly hiss)
-const ribHist = [];
-let ribPrev = null, ribHue = 0;
+   tall spike there, and the highs spread out into folds toward the tips.
+   Each line is dim; where a fold turns edge-on, many lines stack up and glow. */
+const RIB_LINES = 140;   // lines, front to back
+const RIB_PTS = 128;     // points across each line
+const RIB_RANGE = 1;     // how much of the pitch range to show (all of it, like vizz: the quiet top end tapers the wings)
+let ribPrev = null, ribCurve = null, ribHue = 0;
 function shade(hex, k){ return hex.slice(1).match(/../g).map(h => Math.round(parseInt(h, 16) * k)) }
 function ribbonBackground(){
   // Deep tint of the theme's last color in the middle, near-black at the edges (a vignette)
@@ -490,41 +490,37 @@ function ribbonBackground(){
   bg.addColorStop(0, `rgb(${r},${g},${b})`); bg.addColorStop(1, `rgb(${er},${eg},${eb})`);
   ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
 }
-function ribbonRow(t){
-  const n = RIB_PTS, row = new Float32Array(n + 1);
-  if (!ribPrev) ribPrev = new Float32Array(n + 1);
-  const top = freq.length * RIB_RANGE, half = n / 2;
+function ribbonShape(){
+  const n = RIB_PTS, half = n / 2, top = freq.length * RIB_RANGE;
+  if (!ribPrev){ ribPrev = new Float32Array(n + 1); ribCurve = new Float32Array(n + 1) }
+  const base = .3 * Math.min(1, energy * 3);   // grows with the volume, so quiet pitches fold below the sheet
   for (let i = 0; i <= n; i++){
     const u = Math.abs(i - half) / half;               // 0 = middle (bass), 1 = tips (highs)
     let v = 0;
     if (liveData){
-      // One pitch per point (blended between neighbours), so peaks come out sharp and jagged
-      const fb = u * top, a = Math.floor(fb), w = fb - a;
-      const m = freq[a] * (1 - w) + freq[Math.min(freq.length - 1, a + 1)] * w;
-      // Silence reads 0, so a quiet room lies flat; small lift for the quieter highs
-      v = (m / 255) ** 1.5 * (1 + u * .8);
-      // Measured against a baseline that grows with the overall volume, so quiet
-      // pitches between the loud ones dip below the sheet as sharp downward spikes
-      v -= .3 * Math.min(1, energy * 3);
+      const fb = Math.min(u * top, freqDb.length - 1), a = Math.floor(fb), w = fb - a;
+      const d0 = Math.max(-160, freqDb[a]), d1 = Math.max(-160, freqDb[Math.min(freqDb.length - 1, a + 1)]);   // silence can read as −∞
+      const db = d0 * (1 - w) + d1 * w;
+      // Decibels mapped like vizz (-120 dB → 0, -30 dB → 1) but not cut off at the top,
+      // so loud bass makes a sharp peak instead of a flat-topped block
+      const m = Math.max(0, (db + 120) / 90);
+      v = m ** 2.2 * (1 + u * .8) - base;
     }
-    v *= 1 - u ** 5;                                   // wings stay full, then pinch to a point at the tips
-    // Heavy smoothing over time (like vizz's 0.91): each line is close to the one before it,
-    // so peaks form long, smooth ridges that flow back like feathers instead of scribbles
+    v *= 1 - u ** 4;                                   // flatten out toward the tips
+    // Heavy smoothing over time (like vizz's 0.91), so folds swell and settle instead of flickering
     ribPrev[i] += (v - ribPrev[i]) * (v > ribPrev[i] ? .3 : .16);
   }
-  // Gentle side-to-side smoothing, so each line has a few clear peaks instead of
-  // lots of tiny zigzags (the middle few points are left sharp for the bass spike)
+  // Smooth side to side into folds; the bass in the middle rounds into one pointed spike
   for (let i = 0; i <= n; i++){
-    const near = Math.abs(i - half) < 3;
+    const r = 2;
     let sum = 0, wsum = 0;
-    for (let d = -2; d <= 2; d++){
+    for (let d = -r; d <= r; d++){
       const q = i + d; if (q < 0 || q > n) continue;
-      const wgt = near ? (d === 0) : [1, 4, 6, 4, 1][d + 2];
-      sum += ribPrev[q] * wgt; wsum += wgt;
+      const wgt = Math.exp(-d * d / 2); sum += ribPrev[q] * wgt; wsum += wgt;
     }
-    row[i] = sum / wsum;
+    ribCurve[i] = sum / wsum;
   }
-  return row;
+  return ribCurve;
 }
 
 // Glow: the lines drawn small, then blurred in gentle half-size steps and blended back up
@@ -536,12 +532,12 @@ function glowSizes(){
   });
 }
 
-/* 3D: the sheet is 2·HALF wide and 2·DEEP deep, centered on the origin, heights go up.
-   It slowly turns side to side (yaw), and the camera looks down on it at an angle (tilt).
+/* 3D: the sheet is centered on the origin, heights go up. Lines further back are
+   wider, so the folds fan out like pleats. The sheet slowly turns side to side
+   (yaw) and the camera looks down on it at a low angle (tilt).
    A point twice as far away looks half as big (perspective). */
 function drawRibbon(t){
-  ribHist.unshift(ribbonRow(t));
-  if (ribHist.length > RIB_LINES) ribHist.pop();
+  const r = ribbonShape();
   ribbonBackground();
 
   glowSizes();
@@ -550,54 +546,49 @@ function drawRibbon(t){
   g0.x.globalCompositeOperation = 'source-over';
   g0.x.clearRect(0, 0, W, H);
   g0.x.globalCompositeOperation = 'lighter';
-  g0.x.lineWidth = 5;
+  g0.x.lineWidth = 4;
 
-  const HALF = 2.4, DEEP = 1.7, DIST = 5.2;
-  const f = Math.max(W, H * 1.5) * .78;                // camera zoom
+  const HALF = 3.3, DEEP = 1.4, DIST = 5.2, FAN = .55;
+  const f = Math.max(W, H * 1.5) * .8;                 // camera zoom
   const yaw = Math.sin(t * .00031) * .2 + Math.sin(t * .00013 + 1) * .1;
-  const tilt = .3 + Math.sin(t * .00021) * .05 + bass * .04;
+  const tilt = .26 + Math.sin(t * .00021) * .04;
   const cy = Math.cos(yaw), sy = Math.sin(yaw), ct = Math.cos(tilt), st = Math.sin(tilt);
-  const lift = .9;                                    // height of a full-volume peak
-  ribHue += .0015 + energy * .006;                     // the whole sheet's color drifts with the music
+  const lift = 2.2;                                    // height of a full-volume fold
+  ribHue += .0012 + energy * .004;                     // the whole sheet's color drifts with the music
 
   ctx.globalCompositeOperation = 'lighter';
-  const haloR = Math.max(W, H) * .55, hc = .5 - .5 * Math.cos(Math.PI * 2 * ribHue);
-  const hg = ctx.createRadialGradient(W / 2, H * .5, 0, W / 2, H * .5, haloR);
-  hg.addColorStop(0, col(hc, .03 + energy * .12)); hg.addColorStop(1, col(hc, 0));
-  ctx.fillStyle = hg; ctx.fillRect(0, 0, W, H);
-  const n = RIB_PTS, STOPS = 8;
+  const n = RIB_PTS, STOPS = 6;
   const xs = new Float32Array(n + 1), ys = new Float32Array(n + 1);
-  for (let k = ribHist.length - 1; k >= 0; k--){
-    const age = k / (RIB_LINES - 1);                   // 0 = front edge (now), 1 = back edge
-    const Z = -DEEP + age * 2 * DEEP;
-    const r = ribHist[k];
+  for (let k = RIB_LINES - 1; k >= 0; k--){
+    const age = k / (RIB_LINES - 1);                   // 0 = front edge, 1 = back edge
+    const spread = 1 - FAN / 2 + age * FAN;            // back lines wider: the fan
     for (let i = 0; i <= n; i++){
-      const X = (i / n * 2 - 1) * HALF;
+      const sx = i / n * 2 - 1, X = sx * HALF * spread;
+      const Z = (-DEEP + age * 2 * DEEP) * (1 - .85 * sx * sx);  // thinner toward the tips, like a wing
       // The faintest ripple, so a silent sheet still breathes
       const Y = r[i] * lift + Math.sin(X * 2.1 + t * .0009 + Z * 2.3) * .012;
       const x1 = X * cy - Z * sy, z1 = X * sy + Z * cy;          // turn side to side
       const y2 = Y * ct + z1 * st, z2 = z1 * ct - Y * st + DIST; // look down at an angle
       xs[i] = W / 2 + f * x1 / z2;
-      ys[i] = H * .56 - f * y2 / z2;
+      ys[i] = H * .55 - f * y2 / z2;
     }
     const path = new Path2D();
     path.moveTo(xs[0], ys[0]);
     for (let i = 1; i < n; i++) path.quadraticCurveTo(xs[i], ys[i], (xs[i] + xs[i + 1]) / 2, (ys[i] + ys[i + 1]) / 2);
     path.lineTo(xs[n], ys[n]);
 
-    // Brighter where the line stands tall; fades in at the front and into the distance at the back
-    const fade = Math.min(1, age / .04) * (1 - age) ** 1.1;
+    // Every line equally dim; the glow comes from lines stacking where the sheet folds.
+    // Soft fade at the front and back edges, and out at both tips.
+    const edge = Math.min(1, age / .08, (1 - age) / .25);
     const g = ctx.createLinearGradient(xs[0], ys[0], xs[n], ys[n]);
     for (let q = 0; q <= STOPS; q++){
-      const i = Math.round(q / STOPS * n), u = Math.abs(q / STOPS - .5) * 2;
-      let h = 0;
-      for (let d = -6; d <= 6; d++) h = Math.max(h, Math.abs(r[Math.max(0, Math.min(n, i + d))]));
-      const c = .5 - .5 * Math.cos(Math.PI * 2 * (ribHue + u * .45 + age * .2));
-      g.addColorStop(q / STOPS, col(c, Math.min(1, fade * (.1 + h * 1.35)) * (1 - u ** 8)));
+      const u = Math.abs(q / STOPS - .5) * 2;
+      const c = .5 - .5 * Math.cos(Math.PI * 2 * (ribHue + u * .2 + age * .1));
+      g.addColorStop(q / STOPS, col(c, edge * (.16 + energy * .08) * (1 - u ** 6)));
     }
-    ctx.lineWidth = .7 + .8 * (1 - age);
+    ctx.lineWidth = .8;
     ctx.strokeStyle = g; ctx.stroke(path);
-    if (k % 3 === 0){ g0.x.strokeStyle = g; g0.x.stroke(path) }
+    if (k % 4 === 0){ g0.x.strokeStyle = g; g0.x.stroke(path) }
   }
 
   // Blur the glow: shrink step by step, then add each blurrier step back on top
@@ -612,10 +603,9 @@ function drawRibbon(t){
     l.x.setTransform(1, 0, 0, 1, 0, 0); l.x.globalCompositeOperation = 'lighter';
     l.x.drawImage(glowLv[i + 1].c, 0, 0, l.c.width, l.c.height);
   }
-  // Louder music blooms brighter, up to white-hot
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-  const bloom = .55 + energy * 1.7 + pulse * .3;
-  for (let a = bloom; a > .02; a -= 1){ ctx.globalAlpha = Math.min(1, a); ctx.drawImage(g0.c, 0, 0, W, H) }
+  ctx.globalAlpha = Math.min(1, .25 + energy * .35 + pulse * .15);
+  ctx.drawImage(g0.c, 0, 0, W, H);
   ctx.globalAlpha = 1;
 }
 
@@ -799,6 +789,7 @@ function takeSamples(samples){
     smoothMag[k] = .75 * smoothMag[k] + .25 * Math.hypot(re[k], im[k]) / FFT_N;   // same smoothing as the browser
     const db = 20 * Math.log10(smoothMag[k] || 1e-12);
     freq[k] = Math.max(0, Math.min(255, (db + 100) / 70 * 255));                 // -100 dB → 0, -30 dB → 255
+    freqDb[k] = db;
   }
 }
 window.mewsicNative = {
@@ -941,7 +932,7 @@ function buildPickers(){
     `<button class="sw" role="radio" aria-label="${k[0].toUpperCase() + k.slice(1)} colors" aria-checked="${k === theme}" data-theme="${k}"
       style="background:linear-gradient(135deg,${THEMES[k][0]},${THEMES[k][2]})"></button>`).join('');
 }
-function setMode(i){ mode = (i + MODES.length) % MODES.length; keep('mode', MODES[mode].id); parts.length = 0; ribHist.length = 0; ribPrev = null; ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#05060a'; ctx.fillRect(0, 0, W, H); buildPickers(); toast(MODES[mode].name) }
+function setMode(i){ mode = (i + MODES.length) % MODES.length; keep('mode', MODES[mode].id); parts.length = 0; ribPrev = null; ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#05060a'; ctx.fillRect(0, 0, W, H); buildPickers(); toast(MODES[mode].name) }
 function setTheme(k){ theme = k; keep('theme', k); buildTheme(); buildPickers() }
 
 /* ---------- Toast ---------- */
