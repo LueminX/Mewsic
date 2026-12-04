@@ -210,10 +210,10 @@ body.preview #demoStart{background:var(--ink);color:#0a0b10;border-color:var(--i
 <script>
 /* ---------- Settings you can tweak ---------- */
 const MODES = [
-  {id:'halo',   name:'Halo',   fade:.28},  // fade = how fast old frames disappear (lower = longer trails)
-  {id:'waves',  name:'Waves',  fade:.32},
-  {id:'nebula', name:'Nebula', fade:.14},
-  {id:'ribbon', name:'Ribbon', fade:1},    // redraws fully each frame, on a tinted background
+  {id:'ribbon', name:'Ribbon', fade:1},    // fade 1 = redraws fully each frame, on a tinted background
+  {id:'halo',   name:'Halo',   fade:1},
+  {id:'waves',  name:'Waves',  fade:.32},  // lower fade = old frames linger longer (trails)
+  {id:'tunnel', name:'Tunnel', fade:1},
 ];
 const THEMES = {
   aurora:['#3df5c4','#4cc9f0','#7b5cff','#f15bb5'],
@@ -227,7 +227,7 @@ const BANDS = 120;          // how many frequency bars the music is split into
 /* ---------- Saved preferences ---------- */
 const pref = (k, d) => { try { return localStorage.getItem('mewsic-' + k) ?? d } catch { return d } };
 const keep = (k, v) => { try { localStorage.setItem('mewsic-' + k, v) } catch {} };
-let mode  = Math.max(0, MODES.findIndex(m => m.id === pref('mode', 'halo')));
+let mode  = 0;   // always opens on Ribbon
 let theme = THEMES[pref('theme', 'aurora')] ? pref('theme', 'aurora') : 'aurora';
 
 /* ---------- Shortcuts ---------- */
@@ -345,51 +345,6 @@ function analyse(t){
   pulse *= .9;
 }
 
-/* ---------- Visual: Halo ---------- */
-let spin = 0;
-function drawHalo(t){
-  const cx = W / 2, cy = H / 2, S = Math.min(W, H);
-  const R = S * .16 * (1 + bass * .12 + pulse * .06);
-  spin += .0012 + energy * .006;
-  ctx.globalCompositeOperation = 'lighter';
-
-  // Soft glow in the middle
-  const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * 1.6);
-  g.addColorStop(0, col(.15, .22 + pulse * .25)); g.addColorStop(1, col(.6, 0));
-  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R * 1.6, 0, 7); ctx.fill();
-
-  // Bars around the circle, mirrored left and right
-  const n = BANDS, step = Math.PI / n;
-  ctx.lineCap = 'round';
-  ctx.lineWidth = Math.max(1.5, R * step * .55);
-  for (const side of [1, -1]){
-    for (let i = 0; i < n; i++){
-      const a = spin - Math.PI / 2 + side * (i + .5) * step;
-      const len = 4 + bands[i] * S * .3;
-      const c = Math.cos(a), s = Math.sin(a);
-      ctx.strokeStyle = col(i / n, .85);
-      ctx.beginPath();
-      ctx.moveTo(cx + c * R, cy + s * R);
-      ctx.lineTo(cx + c * (R + len), cy + s * (R + len));
-      ctx.stroke();
-    }
-  }
-
-  // Waveform drawn as a ring inside
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = col(.3, .7);
-  ctx.beginPath();
-  const pts = 180;
-  for (let i = 0; i <= pts; i++){
-    const w = liveData ? (wave[(i % pts) * 5] - 128) / 128 : Math.sin(t * .002 + i * .2) * .03;
-    const r = R * .82 + w * R * .35;
-    const a = (i / pts) * Math.PI * 2 + spin;
-    const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
-    i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
-  }
-  ctx.stroke();
-}
-
 /* ---------- Visual: Waves ---------- */
 function drawWaves(t){
   const layers = 5, M = 72;
@@ -435,40 +390,7 @@ function drawWaves(t){
   ctx.stroke();
 }
 
-/* ---------- Visual: Nebula ---------- */
-const parts = [];
-const MAX_PARTS = 1400;
-function spawn(count, speed){
-  for (let i = 0; i < count && parts.length < MAX_PARTS; i++){
-    const a = Math.random() * Math.PI * 2;
-    const v = (.4 + Math.random() * 1.6) * speed;
-    const life = 90 + Math.random() * 140;
-    parts.push({x: W / 2, y: H / 2, vx: Math.cos(a) * v, vy: Math.sin(a) * v,
-      life, max: life, size: .8 + Math.random() * 2.4, hue: Math.random()});
-  }
-}
-function onBeat(){ if (MODES[mode].id === 'nebula') spawn(70 + bass * 120, 2.5 + bass * 4); ribHue += .04 }
-function drawNebula(t){
-  ctx.globalCompositeOperation = 'lighter';
-  spawn(1 + energy * 14, 1 + energy * 3);
-  const swirl = .004 + mid * .03;
-  const cs = Math.cos(swirl), sn = Math.sin(swirl);
-  for (let i = parts.length - 1; i >= 0; i--){
-    const p = parts[i];
-    const vx = p.vx * cs - p.vy * sn, vy = p.vx * sn + p.vy * cs;   // rotate a little = swirl
-    p.vx = vx * .992; p.vy = vy * .992;
-    p.x += p.vx * (1 + treble * 2); p.y += p.vy * (1 + treble * 2);
-    if (--p.life <= 0 || p.x < -20 || p.x > W + 20 || p.y < -20 || p.y > H + 20){ parts.splice(i, 1); continue }
-    const a = p.life / p.max;
-    ctx.fillStyle = col(p.hue, a * .85);
-    ctx.beginPath(); ctx.arc(p.x, p.y, p.size * (1 + pulse * .8), 0, 7); ctx.fill();
-  }
-  // Core that swells on the bass
-  const R = Math.min(W, H) * (.05 + bass * .08 + pulse * .04);
-  const g = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, R * 3);
-  g.addColorStop(0, col(.1, .55)); g.addColorStop(.35, col(.5, .18)); g.addColorStop(1, col(.9, 0));
-  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(W / 2, H / 2, R * 3, 0, 7); ctx.fill();
-}
+function onBeat(){ ribHue += .04 }   // nudge the colors on each beat
 
 /* ---------- Visual: Ribbon ----------
    A big sheet of fine lines in 3D, folded like a paper fan. Every line is the
@@ -531,6 +453,40 @@ function glowSizes(){
     if (l.c.width !== w || l.c.height !== h){ l.c.width = w; l.c.height = h }
   });
 }
+function glowStart(width){            // returns the small canvas to draw glowing lines on
+  glowSizes();
+  const g0 = glowLv[0];
+  g0.x.setTransform(g0.c.width / W, 0, 0, g0.c.height / H, 0, 0);
+  g0.x.globalCompositeOperation = 'source-over';
+  g0.x.clearRect(0, 0, W, H);
+  g0.x.globalCompositeOperation = 'lighter';
+  g0.x.lineWidth = width;
+  return g0.x;
+}
+function glowFinish(alpha){           // blur it in half-size steps, then lay it softly over the picture
+  for (let i = 1; i < glowLv.length; i++){
+    const l = glowLv[i];
+    l.x.setTransform(1, 0, 0, 1, 0, 0); l.x.globalCompositeOperation = 'source-over';
+    l.x.clearRect(0, 0, l.c.width, l.c.height);
+    l.x.drawImage(glowLv[i - 1].c, 0, 0, l.c.width, l.c.height);
+  }
+  for (let i = glowLv.length - 2; i >= 0; i--){
+    const l = glowLv[i];
+    l.x.setTransform(1, 0, 0, 1, 0, 0); l.x.globalCompositeOperation = 'lighter';
+    l.x.drawImage(glowLv[i + 1].c, 0, 0, l.c.width, l.c.height);
+  }
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  ctx.globalAlpha = Math.min(1, alpha);
+  ctx.drawImage(glowLv[0].c, 0, 0, W, H);
+  ctx.globalAlpha = 1;
+}
+// Smooth closed loop through points (for rings)
+function loopPath(xs, ys, m){
+  const path = new Path2D();
+  path.moveTo((xs[m - 1] + xs[0]) / 2, (ys[m - 1] + ys[0]) / 2);
+  for (let i = 0; i < m; i++){ const j = (i + 1) % m; path.quadraticCurveTo(xs[i], ys[i], (xs[i] + xs[j]) / 2, (ys[i] + ys[j]) / 2) }
+  return path;
+}
 
 /* 3D: a big square sheet centered on the origin, heights go up. Lines further back
    are a little wider, so the folds fan out like pleats. The camera holds still and
@@ -541,13 +497,7 @@ function drawRibbon(t){
   const r = ribbonShape();
   ribbonBackground();
 
-  glowSizes();
-  const g0 = glowLv[0];
-  g0.x.setTransform(g0.c.width / W, 0, 0, g0.c.height / H, 0, 0);
-  g0.x.globalCompositeOperation = 'source-over';
-  g0.x.clearRect(0, 0, W, H);
-  g0.x.globalCompositeOperation = 'lighter';
-  g0.x.lineWidth = 2.5;
+  const gx = glowStart(2.5);
 
   const HALF = 2.7, DEEP = 2.7, DIST = 5.8, FAN = .2;  // a square: as deep as it is wide
   const f = Math.max(W, H * 1.5) * .8;                 // camera zoom
@@ -588,29 +538,120 @@ function drawRibbon(t){
     }
     ctx.lineWidth = .8;
     ctx.strokeStyle = g; ctx.stroke(path);
-    if (k % 4 === 0){ g0.x.strokeStyle = g; g0.x.stroke(path) }
+    if (k % 4 === 0){ gx.strokeStyle = g; gx.stroke(path) }
   }
 
-  // Blur the glow: shrink step by step, then add each blurrier step back on top
-  for (let i = 1; i < glowLv.length; i++){
-    const l = glowLv[i];
-    l.x.setTransform(1, 0, 0, 1, 0, 0); l.x.globalCompositeOperation = 'source-over';
-    l.x.clearRect(0, 0, l.c.width, l.c.height);
-    l.x.drawImage(glowLv[i - 1].c, 0, 0, l.c.width, l.c.height);
+  glowFinish(.12 + energy * .15 + pulse * .08);
+}
+
+/* ---------- Visual: Halo ----------
+   Ribbon's folded sheet bent into a ring. Every ring of lines takes the same
+   shape (the music right now): the bass at the top, the highs meeting at the
+   bottom. Outer rings swing further than inner ones, so the folds fan outward
+   like pleats. A slow swell rolls around the ring, with or without music.
+   In the middle, a neon-green oscilloscope draws the sound wave itself. */
+const HALO_RINGS = 30;
+function drawHalo(t){
+  const r = ribbonShape();
+  ribbonBackground();
+  const gx = glowStart(2.5);
+  const cx = W / 2, cy = H / 2, S = Math.min(W, H);
+  const R0 = S * .19, R1 = S * .36;          // inner and outer edge of the band of rings
+  const lift = S * .2;                       // how far a full-volume fold reaches
+  const n = RIB_PTS, m = n;                  // points around each ring (the last one meets the first)
+  const xs = new Float32Array(m), ys = new Float32Array(m);
+  ribHue += .0012 + energy * .004;
+  ctx.globalCompositeOperation = 'lighter';
+  for (let k = HALO_RINGS - 1; k >= 0; k--){
+    const age = k / (HALO_RINGS - 1);        // 0 = inner ring, 1 = outer ring
+    const base = R0 + age * (R1 - R0), reach = .2 + .8 * age;
+    for (let i = 0; i < m; i++){
+      const a = -Math.PI / 2 + (i / n - .5) * Math.PI * 2;      // bass at the top, highs at the bottom
+      const swell = Math.sin(a * 2 - t * .0016 + age * 2.2) * S * .012;
+      const rad = Math.max(R0 * .85, base + r[i] * lift * reach + swell);  // dips never reach the scope
+      xs[i] = cx + Math.cos(a) * rad; ys[i] = cy + Math.sin(a) * rad;
+    }
+    const path = loopPath(xs, ys, m);
+    const edge = Math.min(1, .5 + age / .06, (1 - age) / .15);
+    const c = .5 - .5 * Math.cos(Math.PI * 2 * (ribHue + age * .1));
+    const g = ctx.createLinearGradient(cx, cy - R1, cx, cy + R1);   // shifts color from top to bottom
+    g.addColorStop(0, col(c, .5 * edge));
+    g.addColorStop(1, col((c + .22) % 1, .5 * edge));
+    ctx.lineWidth = .8;
+    ctx.strokeStyle = g; ctx.stroke(path);
+    if (k % 4 === 0){ gx.strokeStyle = g; gx.stroke(path) }
   }
-  for (let i = glowLv.length - 2; i >= 0; i--){
-    const l = glowLv[i];
-    l.x.setTransform(1, 0, 0, 1, 0, 0); l.x.globalCompositeOperation = 'lighter';
-    l.x.drawImage(glowLv[i + 1].c, 0, 0, l.c.width, l.c.height);
+  glowFinish(.12 + energy * .15 + pulse * .08);
+  drawScope(t, cx, cy, R0 * .8);
+}
+
+/* The oscilloscope: the raw sound wave, held steady like a real scope by always
+   starting the trace where the wave crosses the middle going up. */
+function drawScope(t, cx, cy, R){
+  const N = 640;                             // samples across (about 1/70 of a second)
+  let start = 0;
+  if (liveData) for (let i = 1; i < wave.length - N; i++) if (wave[i - 1] < 128 && wave[i] >= 128){ start = i; break }
+  const left = cx - R * .92, width = R * 1.84, amp = R * .55;
+  const path = new Path2D();
+  for (let i = 0; i <= N; i += 2){
+    const v = liveData ? (wave[start + i] - 128) / 128 : Math.sin(i * .05 + t * .004) * .015;
+    const x = left + i / N * width, y = cy - Math.max(-1, Math.min(1, v * 1.4)) * amp;
+    i ? path.lineTo(x, y) : path.moveTo(x, y);
   }
-  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-  ctx.globalAlpha = Math.min(1, .12 + energy * .15 + pulse * .08);
-  ctx.drawImage(g0.c, 0, 0, W, H);
-  ctx.globalAlpha = 1;
+  const fadeEnds = (a) => { const g = ctx.createLinearGradient(left, 0, left + width, 0);
+    g.addColorStop(0, 'rgba(57,255,20,0)'); g.addColorStop(.12, `rgba(57,255,20,${a})`);
+    g.addColorStop(.88, `rgba(57,255,20,${a})`); g.addColorStop(1, 'rgba(57,255,20,0)'); return g };
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = fadeEnds(.12); ctx.lineWidth = 7; ctx.stroke(path);     // soft neon glow
+  ctx.strokeStyle = fadeEnds(.3);  ctx.lineWidth = 3; ctx.stroke(path);
+  ctx.strokeStyle = fadeEnds(1);   ctx.lineWidth = 1.4; ctx.stroke(path);   // bright core
+  ctx.strokeStyle = 'rgba(57,255,20,.1)'; ctx.lineWidth = 1;                // faint round screen edge
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.stroke();
+}
+
+/* ---------- Visual: Tunnel ----------
+   Fly through rings of fine lines. Each new ring starts far away with the music
+   right now and rushes toward you, so the sound streams past. The rings fold
+   with the music like Ribbon's sheet: bass at the top, highs at the bottom. */
+const TUN_RINGS = 90;
+const tunHist = [];
+function drawTunnel(t){
+  tunHist.unshift(Float32Array.from(ribbonShape()));
+  if (tunHist.length > TUN_RINGS) tunHist.pop();
+  ribbonBackground();
+  const gx = glowStart(2.5);
+  const S = Math.min(W, H), f = S * .55, n = RIB_PTS, m = n;
+  const xs = new Float32Array(m), ys = new Float32Array(m);
+  // The far end drifts slowly, as if the tunnel gently bends
+  const ox = Math.sin(t * .00023) * .25, oy = Math.cos(t * .00017) * .18;
+  ribHue += .0012 + energy * .004;
+  ctx.globalCompositeOperation = 'lighter';
+  for (let k = 0; k < tunHist.length; k++){              // far (new) to near (old)
+    const age = k / (TUN_RINGS - 1);
+    const z = 7 - age * 6.6;                               // distance from your eye
+    const r = tunHist[k];
+    const bend = (z / 7) ** 2;                             // far rings follow the drift more
+    for (let i = 0; i < m; i++){
+      const a = -Math.PI / 2 + (i / n - .5) * Math.PI * 2;
+      const swell = Math.sin(a * 2 - t * .0016 + z * .9) * .05;
+      const rad = Math.max(.35, 1 + r[i] * .7 + swell);
+      xs[i] = W / 2 + f * (Math.cos(a) * rad + ox * bend) / z;
+      ys[i] = H / 2 + f * (Math.sin(a) * rad + oy * bend) / z;
+    }
+    const path = loopPath(xs, ys, m);
+    const fade = Math.min(1, age / .25) * Math.min(1, (1 - age) / .3);  // appear from the dark, fade as they pass
+    const c = .5 - .5 * Math.cos(Math.PI * 2 * (ribHue + age * .25));
+    ctx.lineWidth = .6 + age * .9;
+    ctx.strokeStyle = col(c, .5 * fade);
+    ctx.stroke(path);
+    if (k % 4 === 0){ gx.strokeStyle = ctx.strokeStyle; gx.stroke(path) }
+  }
+  glowFinish(.15 + energy * .15 + pulse * .08);
 }
 
 /* ---------- Main loop ---------- */
-const DRAW = {halo: drawHalo, waves: drawWaves, nebula: drawNebula, ribbon: drawRibbon};
+const DRAW = {ribbon: drawRibbon, halo: drawHalo, waves: drawWaves, tunnel: drawTunnel};
 let lastT = 0, slowSum = 0, slowN = 0, goodChecks = 0;
 function adaptQuality(t){
   const dt = t - lastT; lastT = t;
@@ -932,7 +973,7 @@ function buildPickers(){
     `<button class="sw" role="radio" aria-label="${k[0].toUpperCase() + k.slice(1)} colors" aria-checked="${k === theme}" data-theme="${k}"
       style="background:linear-gradient(135deg,${THEMES[k][0]},${THEMES[k][2]})"></button>`).join('');
 }
-function setMode(i){ mode = (i + MODES.length) % MODES.length; keep('mode', MODES[mode].id); parts.length = 0; ribPrev = null; ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#05060a'; ctx.fillRect(0, 0, W, H); buildPickers(); toast(MODES[mode].name) }
+function setMode(i){ mode = (i + MODES.length) % MODES.length; tunHist.length = 0; ribPrev = null; ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#05060a'; ctx.fillRect(0, 0, W, H); buildPickers(); toast(MODES[mode].name) }
 function setTheme(k){ theme = k; keep('theme', k); buildTheme(); buildPickers() }
 
 /* ---------- Toast ---------- */

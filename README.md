@@ -49,12 +49,14 @@ To stop, click the screen button in Mewsic again, or **Stop sharing** in Chrome'
 
 ## Styles
 
-- **Halo:** a ring of bars that spins and pulses with the bass.
-- **Waves:** layered hills that rise and fall with each pitch range.
-- **Nebula:** a swirling galaxy of particles that bursts on every beat.
-- **Ribbon:** a big sheet of fine glowing lines in 3D, folded like a paper fan. Every line takes the same shape, the music right now, so the whole sheet rises and folds together. With no music it lies flat. The bass makes one tall spike in the middle, and the higher pitches spread into folds that taper to points at the wing tips. Where a fold turns toward you, the lines stack up and glow.
+Mewsic opens on Ribbon. Press 1–4 to switch.
 
-Each style comes in five color themes: Aurora, Sunset, Ocean, Neon and Mono. Your choices are remembered.
+1. **Ribbon:** a big sheet of fine glowing lines in 3D, folded like a paper fan. Every line takes the same shape, the music right now, so the whole sheet rises and folds together. With no music it lies flat while a slow wave rolls across it. The bass makes a spike in the middle, and the higher pitches spread into folds toward the sides.
+2. **Halo:** the same folded sheet bent into a ring, with the bass at the top. In the middle, a neon-green oscilloscope draws the sound wave itself, held steady like a real scope.
+3. **Waves:** layered hills that rise and fall with each pitch range.
+4. **Tunnel:** fly through rings of fine lines. Each ring starts far away with the music right now and rushes toward you, so the sound streams past.
+
+Each style comes in five color themes: Aurora, Sunset, Ocean, Neon and Mono. Your theme is remembered.
 
 ## Keyboard shortcuts
 
