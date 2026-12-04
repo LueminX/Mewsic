@@ -544,6 +544,39 @@ function drawRibbon(t){
   glowFinish(.12 + energy * .15 + pulse * .08);
 }
 
+/* Shape for the round styles (Halo and Tunnel). Around a circle, Ribbon's layout
+   leaves one thin bass spike at the top, so rings use the 120 ear-spaced bands
+   instead: every octave gets the same share of the circle, mirrored left and right.
+   Each pitch moves by how loud it is AND how much louder it just got than its
+   recent level, so hits and changes push the ring out wherever they happen.
+   It rises quickly and settles slowly, for a relaxed, flowing motion. */
+let ringPrev = null, ringAvg = null;
+const ringOut = new Float32Array(RIB_PTS + 1);
+function ringShape(){
+  const n = RIB_PTS, half = n / 2;
+  if (!ringPrev){ ringPrev = new Float32Array(n + 1); ringAvg = new Float32Array(BANDS).fill(.2) }
+  for (let b = 0; b < BANDS; b++) ringAvg[b] = ringAvg[b] * .985 + bands[b] * .015;
+  let mean = 0;
+  for (let i = 0; i <= n; i++){
+    const f = Math.abs(i - half) / half * (BANDS - 1) * .92, b = Math.floor(f), w = f - b;
+    const v = bands[b] * (1 - w) + bands[Math.min(BANDS - 1, b + 1)] * w;
+    const avg = ringAvg[b] * (1 - w) + ringAvg[Math.min(BANDS - 1, b + 1)] * w;
+    const target = liveData ? v * .55 + Math.max(0, v - avg) * 2.2 : 0;
+    ringPrev[i] += (target - ringPrev[i]) * (target > ringPrev[i] ? .35 : .07);
+    mean += ringPrev[i];
+  }
+  mean /= n + 1;
+  for (let i = 0; i <= n; i++){
+    let sum = 0, wsum = 0;
+    for (let d = -3; d <= 3; d++){
+      const q = Math.max(0, Math.min(n, i + d)), wgt = Math.exp(-d * d / 4);
+      sum += ringPrev[q] * wgt; wsum += wgt;
+    }
+    ringOut[i] = sum / wsum - mean * .45;     // centered, so quiet parts fold inward
+  }
+  return ringOut;
+}
+
 /* ---------- Visual: Halo ----------
    Ribbon's folded sheet bent into a ring. Every ring of lines takes the same
    shape (the music right now): the bass at the top, the highs meeting at the
@@ -552,22 +585,25 @@ function drawRibbon(t){
    In the middle, a neon-green oscilloscope draws the sound wave itself. */
 const HALO_RINGS = 30;
 function drawHalo(t){
-  const r = ribbonShape();
+  const r = ringShape();
   ribbonBackground();
   const gx = glowStart(2.5);
   const cx = W / 2, cy = H / 2, S = Math.min(W, H);
   const R0 = S * .19, R1 = S * .36;          // inner and outer edge of the band of rings
-  const lift = S * .2;                       // how far a full-volume fold reaches
+  const lift = S * .17;                      // how far a full-volume fold reaches
   const n = RIB_PTS, m = n;                  // points around each ring (the last one meets the first)
   const xs = new Float32Array(m), ys = new Float32Array(m);
+  const sway = Math.sin(t * .00025) * .35;
   ribHue += .0012 + energy * .004;
   ctx.globalCompositeOperation = 'lighter';
   for (let k = HALO_RINGS - 1; k >= 0; k--){
     const age = k / (HALO_RINGS - 1);        // 0 = inner ring, 1 = outer ring
     const base = R0 + age * (R1 - R0), reach = .2 + .8 * age;
     for (let i = 0; i < m; i++){
-      const a = -Math.PI / 2 + (i / n - .5) * Math.PI * 2;      // bass at the top, highs at the bottom
-      const swell = Math.sin(a * 2 - t * .0016 + age * 2.2) * S * .012;
+      // Bass at the top, highs at the bottom; the whole shape sways gently side to side
+      const a = -Math.PI / 2 + (i / n - .5) * Math.PI * 2 + sway;
+      // Two slow swells roll around the ring in opposite directions, so it never sits still
+      const swell = (Math.sin(a * 2 - t * .0013 + age * 2.2) * .016 + Math.sin(a * 3 + t * .0009 - age * 1.4) * .01) * S * (1 + energy);
       const rad = Math.max(R0 * .85, base + r[i] * lift * reach + swell);  // dips never reach the scope
       xs[i] = cx + Math.cos(a) * rad; ys[i] = cy + Math.sin(a) * rad;
     }
@@ -617,7 +653,7 @@ function drawScope(t, cx, cy, R){
 const TUN_RINGS = 90;
 const tunHist = [];
 function drawTunnel(t){
-  tunHist.unshift(Float32Array.from(ribbonShape()));
+  tunHist.unshift(Float32Array.from(ringShape()));
   if (tunHist.length > TUN_RINGS) tunHist.pop();
   ribbonBackground();
   const gx = glowStart(2.5);
@@ -634,8 +670,8 @@ function drawTunnel(t){
     const bend = (z / 7) ** 2;                             // far rings follow the drift more
     for (let i = 0; i < m; i++){
       const a = -Math.PI / 2 + (i / n - .5) * Math.PI * 2;
-      const swell = Math.sin(a * 2 - t * .0016 + z * .9) * .05;
-      const rad = Math.max(.35, 1 + r[i] * .7 + swell);
+      const swell = Math.sin(a * 2 - t * .0013 + z * .9) * .06 + Math.sin(a * 3 + t * .0009 - z * .6) * .03;
+      const rad = Math.max(.35, 1 + r[i] * .8 + swell);
       xs[i] = W / 2 + f * (Math.cos(a) * rad + ox * bend) / z;
       ys[i] = H / 2 + f * (Math.sin(a) * rad + oy * bend) / z;
     }
@@ -973,7 +1009,7 @@ function buildPickers(){
     `<button class="sw" role="radio" aria-label="${k[0].toUpperCase() + k.slice(1)} colors" aria-checked="${k === theme}" data-theme="${k}"
       style="background:linear-gradient(135deg,${THEMES[k][0]},${THEMES[k][2]})"></button>`).join('');
 }
-function setMode(i){ mode = (i + MODES.length) % MODES.length; tunHist.length = 0; ribPrev = null; ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#05060a'; ctx.fillRect(0, 0, W, H); buildPickers(); toast(MODES[mode].name) }
+function setMode(i){ mode = (i + MODES.length) % MODES.length; tunHist.length = 0; ribPrev = ringPrev = null; ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#05060a'; ctx.fillRect(0, 0, W, H); buildPickers(); toast(MODES[mode].name) }
 function setTheme(k){ theme = k; keep('theme', k); buildTheme(); buildPickers() }
 
 /* ---------- Toast ---------- */
